@@ -84,4 +84,34 @@ class MutableRequestFactoryTest extends RequestFactoryTestCase
         proc_close($process);
         $this->assertSame('{"x":"y"}', $output, (string) $error);
     }
+
+    public function testUriWithoutFilterExtension() : void
+    {
+        $command = [
+            PHP_BINARY,
+            '-d',
+            'disable_functions=filter_var',
+            dirname(__DIR__) . DIRECTORY_SEPARATOR . 'no-filter.php',
+        ];
+
+        $process = proc_open(
+            $command,
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+
+        $this->assertIsResource($process);
+        $output = stream_get_contents($pipes[1]);
+        $error = stream_get_contents($pipes[2]);
+        proc_close($process);
+
+        $expect = [
+            'scheme' => 'https://example.com',
+            'host header' => 'http://[::1]',
+            'bad host header' => 'http://127.0.0.1',
+            'server addr' => 'http://[2001:db8::1]',
+        ];
+
+        $this->assertSame(json_encode($expect), $output, (string) $error);
+    }
 }

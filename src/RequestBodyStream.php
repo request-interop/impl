@@ -52,6 +52,26 @@ class RequestBodyStream implements StringableStream
         $this->resource = $resource;
     }
 
+    public function __get(string $name) : never
+    {
+        throw new RequestBodyStreamException(
+            'Cannot read undefined property ' . static::class . "::\${$name}.",
+        );
+    }
+
+    public function __set(string $name, mixed $value) : never
+    {
+        throw new RequestBodyStreamException(
+            'Cannot create dynamic property ' . static::class . "::\${$name}.",
+        );
+    }
+
+    // without this, ?? and a nested isset() call __get()
+    public function __isset(string $name) : bool
+    {
+        return false;
+    }
+
     /**
      * Gives the clone its own handle, so that destroying one does not close
      * the resource of the other.

@@ -90,6 +90,37 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
             ['HTTP_HOST' => 'a%zz', 'host' => '127.0.0.1', 'port' => null],
             ['HTTP_HOST' => '[1.2.3.4]', 'host' => '127.0.0.1', 'port' => null],
             ['HTTP_HOST' => '[:]', 'host' => '127.0.0.1', 'port' => null],
+            [
+                'HTTP_HOST' => '[fe80::1%eth0]',
+                'host' => '127.0.0.1',
+                'port' => null,
+            ],
+            [
+                'HTTP_HOST' => '[::ffff:01.2.3.4]',
+                'host' => '127.0.0.1',
+                'port' => null,
+            ],
+            [
+                'HTTP_HOST' => '[::ffff:1.2.3.04]',
+                'host' => '127.0.0.1',
+                'port' => null,
+            ],
+            ['HTTP_HOST' => '[00000::1]', 'host' => '127.0.0.1', 'port' => null],
+            [
+                'HTTP_HOST' => '[::ffff:1.2.3.4]',
+                'host' => '[::ffff:1.2.3.4]',
+                'port' => null,
+            ],
+            [
+                'HTTP_HOST' => '[::ffff:100.1.2.3]',
+                'host' => '[::ffff:100.1.2.3]',
+                'port' => null,
+            ],
+            [
+                'HTTP_HOST' => '[1:2:3:4:5:6:7:8:9]',
+                'host' => '127.0.0.1',
+                'port' => null,
+            ],
             ['HTTP_HOST' => "a\\b", 'host' => '127.0.0.1', 'port' => null],
             ['HTTP_HOST' => "a\"b", 'host' => '127.0.0.1', 'port' => null],
             [
@@ -430,6 +461,32 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         ];
     }
 
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideUriSchemeByHttps() : array
+    {
+        return [
+            'true' => ['true', 'https'],
+            'TRUE' => ['TRUE', 'https'],
+            'yes' => ['yes', 'https'],
+            'ON' => ['ON', 'https'],
+            'padded' => [" on\t", 'https'],
+            'zero' => ['0', 'http'],
+            'empty' => ['', 'http'],
+            'off' => ['off', 'http'],
+            'false' => ['false', 'http'],
+            'no' => ['no', 'http'],
+            'two' => ['2', 'http'],
+            'other' => ['maybe', 'http'],
+            'nul' => ["on\0", 'http'],
+            'padded with vt, lf, and cr' => ["\von\n\r", 'https'],
+            'padded with ff' => ["\fon", 'http'],
+            'leading zero' => ['01', 'http'],
+            'decimal' => ['1.0', 'http'],
+        ];
+    }
+
     protected function setUp() : void
     {
         $_COOKIE = [];
@@ -486,6 +543,21 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         unset($_SERVER['CONTENT_LENGTH']);
         $_SERVER['CONTENT_TYPE'] = '';
         $this->assertArrayNotHasKey('content-type', $this->newRequest()->headers);
+    }
+
+    public function testHeadersTakeContentFieldsOverHttpPrefixedOnes() : void
+    {
+        // nginx 1.22 gives CONTENT_TYPE the first of two Content-Type headers
+        $_SERVER += [
+            'HTTP_CONTENT_TYPE' => 'text/html',
+            'HTTP_CONTENT_LENGTH' => '9',
+            'CONTENT_TYPE' => 'text/plain',
+            'CONTENT_LENGTH' => '3',
+        ];
+
+        $headers = $this->newRequest()->headers;
+        $this->assertSame('text/plain', $headers['content-type'] ?? null);
+        $this->assertSame('3', $headers['content-length'] ?? null);
     }
 
     #[DataProvider('provideAuthorizationKey')]
@@ -748,6 +820,29 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $this->assertSame($before, $after);
     }
 
+    public function testBodyTypeXmlLeavesNoLibxmlErrorsWhenCallerHadThemOff() : void
+    {
+        $_SERVER['CONTENT_TYPE'] = 'application/xml';
+        $old = libxml_use_internal_errors(false);
+
+        try {
+            $request = $this->newRequest(
+                bodyStream: new RequestBodyStream('<bad'),
+            );
+
+            $last = libxml_get_last_error();
+            libxml_use_internal_errors(true);
+            $errors = libxml_get_errors();
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($old);
+        }
+
+        $this->assertSame([], $request->body);
+        $this->assertFalse($last);
+        $this->assertSame([], $errors);
+    }
+
     public function testBodyTypeXml_application() : void
     {
         $_SERVER += ['CONTENT_TYPE' => 'application/xml'];
@@ -917,6 +1012,38 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $expect = 'https';
         $actual = $this->newRequest()->uri;
         $this->assertSame($expect, $actual->scheme);
+    }
+
+    #[DataProvider('provideUriSchemeByHttps')]
+    public function testUriSchemeByHttps(string $https, string $scheme) : void
+    {
+        $_SERVER['HTTPS'] = $https;
+        $this->assertSame($scheme, $this->newRequest()->uri->scheme);
+    }
+
+    public function testBodyStreamTakesNoDynamicProperty() : void
+    {
+        $factory = $this->newFactory();
+        $first = $factory->newRequest();
+        $second = $factory->newRequest();
+
+        try {
+            /** @phpstan-ignore property.notFound (intentionally undeclared) */
+            $first->bodyStream->extra = new ArrayObject();
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Cannot create dynamic property '
+                    . RequestBodyStream::class
+                    . '::$extra.',
+                $e->getMessage(),
+            );
+        }
+
+        $this->assertSame(
+            ['metadata'],
+            array_keys(get_object_vars($second->bodyStream)),
+        );
     }
 
     #[DataProvider('provideUriHostAndPort')]

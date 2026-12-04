@@ -302,10 +302,11 @@ abstract class RequestFactory implements RequestStructFactory
     {
         $server = $this->globals->_SERVER + ['HTTPS' => ''];
 
-        $isHttps = filter_var(
-            $server['HTTPS'],
-            FILTER_VALIDATE_BOOL,
-            FILTER_NULL_ON_FAILURE,
+        // as FILTER_VALIDATE_BOOL reads it; ext-filter is optional
+        $isHttps = in_array(
+            strtolower(trim($server['HTTPS'], " \t\n\r\v")),
+            ['1', 'true', 'on', 'yes'],
+            true,
         );
 
         return $isHttps ? ['scheme' => 'https'] : ['scheme' => 'http'];
@@ -347,11 +348,15 @@ abstract class RequestFactory implements RequestStructFactory
         $port = $this->getServerPort($server['SERVER_PORT']);
 
         foreach ([$server['SERVER_ADDR'], $server['SERVER_NAME']] as $host) {
-            if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+            if (! is_string($host)) {
+                continue;
+            }
+
+            if ($this->isIpv6($host)) {
                 return ['host' => "[{$host}]", 'port' => $port];
             }
 
-            if (is_string($host) && $this->isHost($host)) {
+            if ($this->isHost($host)) {
                 return ['host' => $host, 'port' => $port];
             }
         }
@@ -368,13 +373,35 @@ abstract class RequestFactory implements RequestStructFactory
         if (str_starts_with($host, '[')) {
             $ip = substr($host, 1, -1);
 
-            return str_ends_with($host, ']')
-                && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+            return str_ends_with($host, ']') && $this->isIpv6($ip);
         }
 
         $regex = '/^(?:[A-Za-z0-9._~!$&\'()*+;=-]|%[0-9A-Fa-f]{2})+$/D';
 
         return preg_match($regex, $host) === 1;
+    }
+
+    /**
+     * Is it an IPv6 address, as FILTER_VALIDATE_IP reads it? ext-filter is
+     * optional.
+     */
+    protected function isIpv6(string $ip) : bool
+    {
+        // inet_pton() can take a zone ID, a long hextet, or a leading 0
+        if (
+            preg_match('/^[0-9A-Fa-f:.]+$/D', $ip) !== 1
+            || preg_match(
+                    '/[0-9A-Fa-f]{5}|(?<![0-9A-Fa-f])0[0-9]+(?=\.)|\.0[0-9]/',
+                    $ip,
+                )
+                === 1
+        ) {
+            return false;
+        }
+
+        $packed = inet_pton($ip);
+
+        return is_string($packed) && strlen($packed) === 16;
     }
 
     protected function getServerPort(?string $port) : ?int

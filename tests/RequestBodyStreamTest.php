@@ -290,4 +290,103 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         $this->expectException(RequestBodyStreamException::class);
         $stream->__construct();
     }
+
+    public function testCannotCreateDynamicProperty() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        try {
+            /** @phpstan-ignore property.notFound (intentionally undeclared) */
+            $stream->extra = 1;
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Cannot create dynamic property '
+                    . RequestBodyStream::class
+                    . '::$extra.',
+                $e->getMessage(),
+            );
+        }
+
+        $this->assertSame('before', (string) $stream);
+    }
+
+    public function testCannotAppendToDynamicProperty() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        $this->expectException(RequestBodyStreamException::class);
+
+        /** @phpstan-ignore property.notFound, offsetAccess.nonOffsetAccessible (intentionally undeclared) */
+        $stream->extra[] = 1;
+    }
+
+    public function testCannotReadDynamicProperty() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        try {
+            /** @phpstan-ignore property.notFound, expr.resultUnused (intentionally undeclared) */
+            $stream->extra;
+            $this->fail('Expected a RequestBodyStreamException.');
+
+            /** @phpstan-ignore catch.neverThrown (the throw is in __get()) */
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Cannot read undefined property '
+                    . RequestBodyStream::class
+                    . '::$extra.',
+                $e->getMessage(),
+            );
+        }
+    }
+
+    public function testUndefinedPropertyIsNotSet() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        $this->assertFalse(isset($stream->extra));
+    }
+
+    public function testUndefinedPropertyIsEmpty() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        $this->assertTrue(empty($stream->extra));
+    }
+
+    public function testUndefinedPropertyFallsBack() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        $this->assertSame('fallback', $stream->extra ?? 'fallback');
+    }
+
+    public function testUndefinedPropertyElementIsNotSet() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        /** @phpstan-ignore offsetAccess.nonOffsetAccessible (intentionally undeclared) */
+        $this->assertFalse(isset($stream->extra['x']));
+
+        /** @phpstan-ignore offsetAccess.nonOffsetAccessible (intentionally undeclared) */
+        $this->assertSame('fallback', $stream->extra['x'] ?? 'fallback');
+    }
+
+    public function testUndefinedPropertyCanBeUnset() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        unset($stream->extra);
+        $this->assertSame('before', (string) $stream);
+    }
+
+    public function testProtectedPropertyIsNotSetFromOutside() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        /** @phpstan-ignore property.protected (intentionally inaccessible) */
+        $this->assertFalse(isset($stream->resource));
+        $this->assertSame('before', (string) $stream);
+    }
 }
