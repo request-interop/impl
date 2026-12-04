@@ -33,11 +33,11 @@ readonly class RequestGlobals
     public function __construct()
     {
         /** @var request_cookies_array $cookie */
-        $cookie = $this->copy($_COOKIE);
+        $cookie = $this->copyStrings($_COOKIE);
         $this->_COOKIE = $cookie;
 
         /** @var request_query_array $get */
-        $get = $this->copy($_GET);
+        $get = $this->copyStrings($_GET);
         $this->_GET = $get;
 
         /** @var upload_files_array $files */
@@ -86,14 +86,43 @@ readonly class RequestGlobals
         $copy = [];
 
         foreach ($server as $key => $val) {
-            if (is_float($val)) {
-                // (string) rounds to the precision ini; var_export() round-trips
-                $copy[$key] = var_export($val, true);
-            } elseif (is_scalar($val)) {
-                $copy[$key] = (string) $val;
+            if (is_scalar($val)) {
+                $copy[$key] = $this->castToString($val);
             }
         }
 
         return $copy;
+    }
+
+    /**
+     * As copy(), but casts each scalar value to a string and drops a null, as
+     * the aliases for `$_GET` and `$_COOKIE` allow only strings and arrays.
+     *
+     * @param array<array-key, mixed> $array
+     * @return array<array-key, mixed>
+     */
+    protected function copyStrings(array $array, int $depth = 17) : array
+    {
+        $copy = [];
+
+        foreach ($array as $key => $val) {
+            if (is_scalar($val)) {
+                $copy[$key] = $this->castToString($val);
+            } elseif (is_array($val) && $depth > 1) {
+                $copy[$key] = $this->copyStrings($val, $depth - 1);
+            }
+        }
+
+        return $copy;
+    }
+
+    protected function castToString(bool|int|float|string $value) : string
+    {
+        if (is_bool($value)) {
+            $value = (int) $value;
+        }
+
+        // (string) rounds to the precision ini; var_export() round-trips
+        return is_float($value) ? var_export($value, true) : (string) $value;
     }
 }

@@ -377,6 +377,12 @@ abstract class RequestFactory implements RequestStructFactory
         return (int) $port <= 65535 ? (int) $port : null;
     }
 
+    protected function removeFragment(string $target) : string
+    {
+        // a request target has no fragment, so a # ends it
+        return explode('#', $target, 2)[0];
+    }
+
     /**
      * @return array{path:string, query:?string}
      */
@@ -394,7 +400,11 @@ abstract class RequestFactory implements RequestStructFactory
             $server['IIS_WasUrlRewritten'] === '1'
             && $server['UNENCODED_URL'] !== ''
         ) {
-            $parts = explode('?', (string) $server['UNENCODED_URL'], 2);
+            $parts = explode(
+                '?',
+                $this->removeFragment((string) $server['UNENCODED_URL']),
+                2,
+            );
 
             return ['path' => $parts[0], 'query' => $parts[1] ?? null];
         }
@@ -407,7 +417,7 @@ abstract class RequestFactory implements RequestStructFactory
                 $server['REQUEST_URI'],
             );
 
-            $parts = explode('?', $target, 2);
+            $parts = explode('?', $this->removeFragment($target), 2);
             $query = $server['QUERY_STRING'] ?? '';
 
             return [

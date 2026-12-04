@@ -17,6 +17,22 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
         return [['_COOKIE'], ['_FILES'], ['_GET'], ['_POST'], ['_SERVER']];
     }
 
+    /**
+     * @return mixed[]
+     */
+    public static function provideStringSuperglobal() : array
+    {
+        return [['_COOKIE'], ['_GET']];
+    }
+
+    /**
+     * @return mixed[]
+     */
+    public static function provideNullableSuperglobal() : array
+    {
+        return [['_FILES'], ['_POST']];
+    }
+
     protected function setUp() : void
     {
         $_COOKIE = [];
@@ -78,6 +94,7 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
             'REQUEST_TIME' => 1700000000,
             'REQUEST_TIME_FLOAT' => 1796330998.913569,
             'HTTPS' => true,
+            'OFF' => false,
             'argv' => ['script.php'],
             'argc' => 1,
             'NOTHING' => null,
@@ -88,6 +105,7 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
             'REQUEST_TIME' => '1700000000',
             'REQUEST_TIME_FLOAT' => '1796330998.913569',
             'HTTPS' => '1',
+            'OFF' => '0',
             'argc' => '1',
             123 => 'foo',
         ];
@@ -184,18 +202,66 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
         $this->assertSame($expect, $globals->$name);
     }
 
-    #[DataProvider('provideSuperglobal')]
+    #[DataProvider('provideNullableSuperglobal')]
     public function testNullIsKept(string $name) : void
     {
         $GLOBALS[$name] = ['k' => 'v', 'a' => ['n' => null]];
         $globals = new RequestGlobals();
 
-        // $_SERVER drops a null, and an array element is not a string
-        $expect = $name === '_SERVER'
-            ? ['k' => 'v']
-            : ['k' => 'v', 'a' => ['n' => null]];
+        $this->assertSame(['k' => 'v', 'a' => ['n' => null]], $globals->$name);
+    }
 
+    #[DataProvider('provideStringSuperglobal')]
+    public function testNullIsDroppedFromStringArrays(string $name) : void
+    {
+        $GLOBALS[$name] = ['k' => 'v', 'n' => null, 'a' => ['n' => null]];
+        $globals = new RequestGlobals();
+
+        $this->assertSame(['k' => 'v', 'a' => []], $globals->$name);
+    }
+
+    #[DataProvider('provideStringSuperglobal')]
+    public function testIntIsCastToString(string $name) : void
+    {
+        $GLOBALS[$name] = ['i' => 5, 'a' => ['i' => 7]];
+        $globals = new RequestGlobals();
+
+        $this->assertSame(['i' => '5', 'a' => ['i' => '7']], $globals->$name);
+    }
+
+    #[DataProvider('provideStringSuperglobal')]
+    public function testBoolIsCastToString(string $name) : void
+    {
+        $GLOBALS[$name] = ['t' => true, 'a' => ['f' => false]];
+        $globals = new RequestGlobals();
+
+        $this->assertSame(['t' => '1', 'a' => ['f' => '0']], $globals->$name);
+    }
+
+    #[DataProvider('provideStringSuperglobal')]
+    public function testFloatIsCastToString(string $name) : void
+    {
+        $GLOBALS[$name] = ['f' => 1.5, 'a' => ['p' => 1796330998.913569]];
+        $globals = new RequestGlobals();
+
+        $expect = ['f' => '1.5', 'a' => ['p' => '1796330998.913569']];
         $this->assertSame($expect, $globals->$name);
+    }
+
+    #[DataProvider('provideStringSuperglobal')]
+    public function testStringArraysAreKeptToTheAliasDepth(string $name) : void
+    {
+        // the array itself is the first level, and 17 levels are allowed
+        $GLOBALS[$name] = ['n' => 'x'];
+
+        for ($i = 1; $i < 17; $i ++) {
+            $GLOBALS[$name] = ['n' => $GLOBALS[$name]];
+        }
+
+        $this->assertSame($GLOBALS[$name], (new RequestGlobals())->$name);
+
+        $GLOBALS[$name] = ['n' => $GLOBALS[$name]];
+        $this->assertSame([], $this->leaf((new RequestGlobals())->$name));
     }
 
     /**

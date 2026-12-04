@@ -40,9 +40,12 @@ empty and the method in `$_SERVER` is not exactly `POST`, since PHP fills
 `$_POST` only for that method. A `POST` keeps `$_POST`, even when PHP left it
 empty for a body over `post_max_size`.
 
-An XML body is decoded with SimpleXML, so CDATA text is kept, but an element
-with a namespace prefix is left out, and so are the attributes of an element
-that has text. Without the SimpleXML extension, an XML body gives `$_POST`.
+An XML body is decoded with SimpleXML, and its array has the shape that
+`json_encode()` gives a SimpleXML element. CDATA text is kept, but an element
+with a namespace prefix is left out, and an element that has text can lose its
+attributes; for example, `<a><b x="1">t</b><c y="2"/></a>` gives
+`['b' => 't', 'c' => ['@attributes' => ['y' => '2']]]`. Without the SimpleXML
+extension, an XML body gives `$_POST`.
 
 ## Request Headers
 

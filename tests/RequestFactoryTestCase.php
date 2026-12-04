@@ -249,6 +249,45 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
                 'queryParams' => ['baz' => 'dib'],
             ],
             [
+                'REQUEST_URI' => '/a#frag?x=1',
+                'path' => '/a',
+                'query' => null,
+                'queryParams' => null,
+            ],
+            [
+                'REQUEST_URI' => '/a?x=1#frag',
+                'path' => '/a',
+                'query' => 'x=1',
+                'queryParams' => ['x' => '1'],
+            ],
+            [
+                'REQUEST_URI' => '/a#frag?x=1',
+                'QUERY_STRING' => 'y=2',
+                'path' => '/a',
+                'query' => 'y=2',
+                'queryParams' => ['y' => '2'],
+            ],
+            [
+                'REQUEST_URI' => 'http://example.com/a#frag',
+                'path' => '/a',
+                'query' => null,
+                'queryParams' => null,
+            ],
+            [
+                'IIS_WasUrlRewritten' => '1',
+                'UNENCODED_URL' => '/a#frag?x=1',
+                'path' => '/a',
+                'query' => null,
+                'queryParams' => null,
+            ],
+            [
+                'IIS_WasUrlRewritten' => '1',
+                'UNENCODED_URL' => '/a?x=1#frag',
+                'path' => '/a',
+                'query' => 'x=1',
+                'queryParams' => ['x' => '1'],
+            ],
+            [
                 'PHP_SELF' => 'index.php',
                 'path' => '',
                 'query' => null,
@@ -603,6 +642,31 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         );
 
         $this->assertSame(['b' => 'x & y', 'c' => 'z'], $actual->body);
+    }
+
+    public function testBodyTypeXmlChildWithTextLosesItsAttributes() : void
+    {
+        $_SERVER['CONTENT_TYPE'] = 'application/xml';
+
+        $actual = $this->newRequest(
+            bodyStream: new RequestBodyStream('<a><b x="1">t</b><c y="2"/></a>'),
+        );
+
+        $expect = ['b' => 't', 'c' => ['@attributes' => ['y' => '2']]];
+        $this->assertSame($expect, $actual->body);
+    }
+
+    public function testBodyTypeXmlLeavesOutAPrefixedElement() : void
+    {
+        $_SERVER['CONTENT_TYPE'] = 'application/xml';
+
+        $actual = $this->newRequest(
+            bodyStream: new RequestBodyStream(
+                '<a xmlns:p="urn:p"><b>1</b><p:c>2</p:c></a>',
+            ),
+        );
+
+        $this->assertSame(['b' => '1'], $actual->body);
     }
 
     public function testMethod() : void
