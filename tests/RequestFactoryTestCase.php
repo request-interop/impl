@@ -397,8 +397,39 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
     {
         return [
             'before semicolon' => ['application/json ; charset=utf-8'],
+            'tab before semicolon' => ["application/json\t; charset=utf-8"],
             'leading' => [' application/json'],
             'trailing' => ["application/json\t"],
+        ];
+    }
+
+    /**
+     * @return array<string, array{string, string, mixed[]}>
+     */
+    public static function provideJoinedContentType() : array
+    {
+        $form = 'application/x-www-form-urlencoded';
+        $formBody = ['a' => '1', 'b' => '2'];
+
+        return [
+            'form, comma' => ["{$form}, text/plain", 'a=1&b=2', $formBody],
+            'form, comma without space' => [
+                "{$form},text/plain",
+                'a=1&b=2',
+                $formBody,
+            ],
+            'form, space' => ["{$form} text/plain", 'a=1&b=2', $formBody],
+            'json, comma' => [
+                'application/json, text/plain',
+                '{"a":"1"}',
+                ['a' => '1'],
+            ],
+            'json, space' => [
+                'application/json text/plain',
+                '{"a":"1"}',
+                ['a' => '1'],
+            ],
+            'form after text' => ["text/plain, {$form}", 'a=1&b=2', []],
         ];
     }
 
@@ -777,6 +808,22 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $_SERVER['CONTENT_TYPE'] = $contentType;
         $actual = $this->newRequest(new RequestBodyStream('{"foo":"bar"}'));
         $this->assertSame(['foo' => 'bar'], $actual->body);
+    }
+
+    /**
+     * @param mixed[] $expect
+     */
+    #[DataProvider('provideJoinedContentType')]
+    public function testBodyTypeUsesFirstOfJoinedTypes(
+        string $contentType,
+        string $content,
+        array $expect,
+    ) : void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'PUT';
+        $_SERVER['CONTENT_TYPE'] = $contentType;
+        $actual = $this->newRequest(new RequestBodyStream($content));
+        $this->assertSame($expect, $actual->body);
     }
 
     public function testBodyTypeJsonKeepsABigIntAsAString() : void

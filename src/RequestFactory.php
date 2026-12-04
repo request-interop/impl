@@ -76,9 +76,9 @@ abstract class RequestFactory implements RequestStructFactory
             return $type;
         }
 
-        /** @var string[] */
-        $parts = explode(';', (string) $this->headers['content-type']);
-        $part = trim((string) array_shift($parts), " \t");
+        // cut at ';', ',' or ' ' as PHP does; HTTP allows a tab before ';'
+        $value = ltrim((string) $this->headers['content-type'], " \t");
+        $part = substr($value, 0, strcspn($value, ";, \t"));
         $regex = '/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+\/[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/';
 
         if (preg_match($regex, $part) === 1) {
