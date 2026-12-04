@@ -41,7 +41,7 @@ readonly class RequestGlobals
         $this->_GET = $get;
 
         /** @var upload_files_array $files */
-        $files = $this->copy($_FILES);
+        $files = $this->copy($_FILES, 19);
         $this->_FILES = $files;
 
         /** @var request_body_array $post */
@@ -53,22 +53,23 @@ readonly class RequestGlobals
 
     /**
      * Rebuilds an array by value, so that a reference element in the original
-     * does not stay shared with the copy.
+     * does not stay shared with the copy. An array nested deeper than the
+     * aliases allow is dropped; `$_FILES` allows two more levels, for a group
+     * array and its `string[]`.
      *
      * @param array<array-key, mixed> $array
      * @return array<array-key, mixed>
      */
-    protected function copy(array $array, int $depth = 64) : array
+    protected function copy(array $array, int $depth = 17) : array
     {
-        if ($depth === 0) {
-            // an array that references itself would otherwise recurse forever
-            return $array;
-        }
-
         $copy = [];
 
         foreach ($array as $key => $val) {
-            $copy[$key] = is_array($val) ? $this->copy($val, $depth - 1) : $val;
+            if (! is_array($val)) {
+                $copy[$key] = $val;
+            } elseif ($depth > 1) {
+                $copy[$key] = $this->copy($val, $depth - 1);
+            }
         }
 
         return $copy;

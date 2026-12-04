@@ -19,6 +19,29 @@ class MutableRequestFactoryTest extends RequestFactoryTestCase
             : new MutableRequestFactory();
     }
 
+    /**
+     * @param array<array-key, mixed> $apacheRequestHeaders
+     */
+    protected function newFactoryWithApacheRequestHeaders(
+        array $apacheRequestHeaders,
+    ) : RequestFactory
+    {
+        return new class ($apacheRequestHeaders) extends MutableRequestFactory {
+            /**
+             * @param array<array-key, mixed> $apacheRequestHeaders
+             */
+            public function __construct(protected array $apacheRequestHeaders)
+            {
+                parent::__construct();
+            }
+
+            protected function getApacheRequestHeaders() : array
+            {
+                return $this->apacheRequestHeaders;
+            }
+        };
+    }
+
     public function testRequestsDoNotShareObjectsOrReferences() : void
     {
         $_POST = ['x' => 'one'];

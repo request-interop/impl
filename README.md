@@ -30,3 +30,17 @@ assert($request instanceof MutableRequest);
 The `$method` comes from `REQUEST_METHOD`, or is `GET` if that is missing or
 empty. On a `POST`, an `X-HTTP-Method-Override` header whose value is a valid
 method token (e.g. `PATCH`) replaces it; any other value leaves the `POST`.
+
+## Request Body
+
+The `$body` comes from `$_POST`. For a `Content-Type` of `application/json`,
+`application/xml`, or `text/xml`, it is the decoded body instead. For
+`application/x-www-form-urlencoded`, it is the parsed body when `$_POST` is
+empty, as PHP leaves it for any method but an uppercase `POST`.
+
+## Request Headers
+
+The `$headers` come from the `HTTP_*`, `CONTENT_TYPE`, and `CONTENT_LENGTH`
+values in `$_SERVER`. Under Apache with `mod_php`, `$_SERVER` has no
+`HTTP_AUTHORIZATION` by default, so the `authorization` header then comes from
+`apache_request_headers()`.

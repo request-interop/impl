@@ -93,4 +93,80 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
 
         $this->assertSame($expect, (new RequestGlobals())->_SERVER);
     }
+
+    public function testDeepReferenceIsNotShared() : void
+    {
+        $_GET = [];
+        $node = &$_GET;
+
+        for ($i = 0; $i < 65; $i ++) {
+            $node['n'] = [];
+            $node = &$node['n'];
+        }
+
+        $node = 'before';
+        $globals = new RequestGlobals();
+        $node = 'CHANGED';
+
+        $this->assertStringNotContainsString(
+            'CHANGED',
+            (string) json_encode($globals->_GET, depth: 512),
+        );
+    }
+
+    public function testSelfReferenceDoesNotShare() : void
+    {
+        $_GET = ['a' => 'before'];
+        $_GET['self'] = &$_GET;
+
+        $globals = new RequestGlobals();
+        $_GET['a'] = 'CHANGED';
+
+        $node = $globals->_GET;
+
+        while (isset($node['self'])) {
+            $this->assertSame('before', $node['a']);
+            $node = $node['self'];
+        }
+    }
+
+    public function testArraysAreKeptToTheAliasDepth() : void
+    {
+        // the array itself is the first level, and 17 levels are allowed
+        $_POST = ['v' => 'x'];
+
+        for ($i = 1; $i < 17; $i ++) {
+            $_POST = ['n' => $_POST];
+        }
+
+        $this->assertSame($_POST, (new RequestGlobals())->_POST);
+
+        $_POST = ['n' => $_POST];
+        $this->assertSame([], $this->leaf((new RequestGlobals())->_POST));
+    }
+
+    public function testFilesKeepsAGroupArray() : void
+    {
+        $group = ['tmp_name' => ['/tmp/a'], 'error' => [0]];
+        $_FILES = ['f' => $group];
+
+        for ($i = 1; $i < 17; $i ++) {
+            $_FILES = ['n' => $_FILES];
+        }
+
+        $this->assertSame($_FILES, (new RequestGlobals())->_FILES);
+    }
+
+    /**
+     * @param array<array-key, mixed> $array
+     * @return array<array-key, mixed>
+     */
+    protected function leaf(array $array) : array
+    {
+        while (isset($array['n']) && is_array($array['n'])) {
+            $array = $array['n'];
+        }
+
+        return $array;
+    }
 }

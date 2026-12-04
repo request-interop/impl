@@ -212,4 +212,39 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
             $this->assertStringStartsWith('Read failed', $e->getMessage());
         }
     }
+
+    public function testSerialize() : void
+    {
+        $this->expectException(RequestBodyStreamException::class);
+        $this->expectExceptionMessage('Cannot serialize');
+        serialize(new RequestBodyStream('hello'));
+    }
+
+    public function testUnserialize() : void
+    {
+        $this->expectException(RequestBodyStreamException::class);
+        $this->expectExceptionMessage('Cannot unserialize');
+
+        unserialize(
+            'O:'
+                . strlen(RequestBodyStream::class)
+                . ':"'
+                . RequestBodyStream::class
+                . '":0:{}',
+        );
+    }
+
+    public function testDestructAfterUnserializeWithoutUnserializer() : void
+    {
+        $payload = 'C:'
+            . strlen(RequestBodyStream::class)
+            . ':"'
+            . RequestBodyStream::class
+            . '":0:{}';
+
+        // warns that the class has no unserializer
+        $stream = @unserialize($payload);
+        $this->assertInstanceOf(RequestBodyStream::class, $stream);
+        $stream->__destruct();
+    }
 }

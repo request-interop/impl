@@ -63,6 +63,7 @@ abstract class RequestFactory implements RequestStructFactory
             'application/json' => $this->getBodyTypeJson(),
             'application/xml' => $this->getBodyTypeXml(),
             'text/xml' => $this->getBodyTypeXml(),
+            'application/x-www-form-urlencoded' => $this->getBodyTypeForm(),
             default => $this->globals->_POST,
         };
     }
@@ -85,6 +86,22 @@ abstract class RequestFactory implements RequestStructFactory
         }
 
         return $type;
+    }
+
+    /**
+     * @return request_body_array
+     */
+    protected function getBodyTypeForm() : array
+    {
+        // PHP fills $_POST only when the method is exactly POST
+        if ($this->globals->_POST !== []) {
+            return $this->globals->_POST;
+        }
+
+        parse_str((string) $this->bodyStream, $body);
+
+        /** @var request_body_array */
+        return $body;
     }
 
     /**
@@ -149,7 +166,30 @@ abstract class RequestFactory implements RequestStructFactory
                 ->_SERVER['CONTENT_TYPE'];
         }
 
+        // Apache with mod_php leaves Authorization out of $_SERVER
+        if (! isset($headers['authorization'])) {
+            foreach ($this->getApacheRequestHeaders() as $key => $val) {
+                if (
+                    is_string($key)
+                    && strtolower($key) === 'authorization'
+                    && is_string($val)
+                ) {
+                    $headers['authorization'] = $val;
+                }
+            }
+        }
+
         return $headers;
+    }
+
+    /**
+     * @return array<array-key, mixed>
+     */
+    protected function getApacheRequestHeaders() : array
+    {
+        return function_exists('apache_request_headers')
+            ? apache_request_headers()
+            : [];
     }
 
     /**
@@ -224,15 +264,16 @@ abstract class RequestFactory implements RequestStructFactory
                 'SERVER_PORT' => null,
             ];
 
-        // a host header with userinfo, a path, or a bad port is not used
+        // a host header with a bad host or port is not used
         if (
             is_string($server['HTTP_HOST'])
             && preg_match(
-                '~^(?<host>\[[0-9A-Fa-f:.]+]|[^\s,:/?#@\[\]]+)(:(?<port>[0-9]*))?$~D',
+                '~^(?<host>\[[^\]]*]|[^:]*)(:(?<port>[0-9]*))?$~D',
                 $server['HTTP_HOST'],
                 $matches,
                 PREG_UNMATCHED_AS_NULL,
             )
+            && $this->isHost($matches['host'])
             && (int) $matches['port'] <= 65535
         ) {
             return [
@@ -250,14 +291,30 @@ abstract class RequestFactory implements RequestStructFactory
                 return ['host' => "[{$host}]", 'port' => $port];
             }
 
-            if (
-                is_string($host) && preg_match('~^[^\s,:/?#@\[\]]+$~D', $host) === 1
-            ) {
+            if (is_string($host) && $this->isHost($host)) {
                 return ['host' => $host, 'port' => $port];
             }
         }
 
         throw new RequestException('Could not determine host and port.');
+    }
+
+    /**
+     * Is it a reg-name or a bracketed IPv6 address, as RFC 3986 allows? A
+     * comma is left out, since it can join several hosts.
+     */
+    protected function isHost(string $host) : bool
+    {
+        if (str_starts_with($host, '[')) {
+            $ip = substr($host, 1, -1);
+
+            return str_ends_with($host, ']')
+                && filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+        }
+
+        $regex = '/^(?:[A-Za-z0-9._~!$&\'()*+;=-]|%[0-9A-Fa-f]{2})+$/D';
+
+        return preg_match($regex, $host) === 1;
     }
 
     protected function getServerPort(?string $port) : ?int
@@ -303,7 +360,8 @@ abstract class RequestFactory implements RequestStructFactory
             $query = $server['QUERY_STRING'] ?? '';
 
             return [
-                'path' => $parts[0],
+                // an asterisk-form or authority-form request target has no path
+                'path' => str_starts_with($parts[0], '/') ? $parts[0] : '',
                 'query' => $query === '' ? $parts[1] ?? null : $query,
             ];
         }

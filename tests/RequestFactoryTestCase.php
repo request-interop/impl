@@ -80,6 +80,32 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
                 'port' => null,
             ],
             ['HTTP_HOST' => 'one example', 'host' => '127.0.0.1', 'port' => null],
+            ['HTTP_HOST' => '<script>', 'host' => '127.0.0.1', 'port' => null],
+            [
+                'HTTP_HOST' => "exa\x01mple.com",
+                'host' => '127.0.0.1',
+                'port' => null,
+            ],
+            ['HTTP_HOST' => 'a%zz', 'host' => '127.0.0.1', 'port' => null],
+            ['HTTP_HOST' => '[1.2.3.4]', 'host' => '127.0.0.1', 'port' => null],
+            ['HTTP_HOST' => '[:]', 'host' => '127.0.0.1', 'port' => null],
+            ['HTTP_HOST' => "a\\b", 'host' => '127.0.0.1', 'port' => null],
+            ['HTTP_HOST' => "a\"b", 'host' => '127.0.0.1', 'port' => null],
+            [
+                'HTTP_HOST' => 'ex%41mple.com:8080',
+                'host' => 'ex%41mple.com',
+                'port' => 8080,
+            ],
+            [
+                'HTTP_HOST' => 'a_b-c.d~e!$&\'()*+;=.example',
+                'host' => 'a_b-c.d~e!$&\'()*+;=.example',
+                'port' => null,
+            ],
+            [
+                'HTTP_HOST' => '[2001:db8::1]:8080',
+                'host' => '[2001:db8::1]',
+                'port' => 8080,
+            ],
             [
                 'HTTP_HOST' => 'example.com:99999',
                 'SERVER_PORT' => '8080',
@@ -198,6 +224,24 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
                 'queryParams' => null,
             ],
             [
+                'REQUEST_URI' => '*',
+                'path' => '',
+                'query' => null,
+                'queryParams' => null,
+            ],
+            [
+                'REQUEST_URI' => '*?baz=dib',
+                'path' => '',
+                'query' => 'baz=dib',
+                'queryParams' => ['baz' => 'dib'],
+            ],
+            [
+                'REQUEST_URI' => 'example.com:443',
+                'path' => '',
+                'query' => null,
+                'queryParams' => null,
+            ],
+            [
                 'REQUEST_URI' => 'http://example.com?baz=dib',
                 'path' => '',
                 'query' => 'baz=dib',
@@ -228,6 +272,22 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
     /**
      * @return mixed[]
      */
+    public static function provideAuthorizationKey() : array
+    {
+        return [['Authorization'], ['authorization'], ['AUTHORIZATION']];
+    }
+
+    /**
+     * @return mixed[]
+     */
+    public static function provideFormMethod() : array
+    {
+        return [['post'], ['PUT'], ['PATCH'], ['DELETE']];
+    }
+
+    /**
+     * @return mixed[]
+     */
     public static function provideMethodOverride() : array
     {
         return [
@@ -238,6 +298,14 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
             'inner space' => ['PA TCH', 'POST'],
             'slash' => ['PUT/1', 'POST'],
         ];
+    }
+
+    /**
+     * @return mixed[]
+     */
+    public static function provideInvalidServerName() : array
+    {
+        return [['<script>'], ['a%zz'], ["a\x01b"], ['a\\b'], ['[::1']];
     }
 
     protected function setUp() : void
@@ -251,6 +319,13 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
 
     abstract protected function newFactory(
         ?RequestBodyStream $bodyStream = null,
+    ) : RequestFactory;
+
+    /**
+     * @param array<array-key, mixed> $apacheRequestHeaders
+     */
+    abstract protected function newFactoryWithApacheRequestHeaders(
+        array $apacheRequestHeaders,
     ) : RequestFactory;
 
     protected function newRequest(
@@ -289,6 +364,44 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         unset($_SERVER['CONTENT_LENGTH']);
         $_SERVER['CONTENT_TYPE'] = '';
         $this->assertArrayNotHasKey('content-type', $this->newRequest()->headers);
+    }
+
+    #[DataProvider('provideAuthorizationKey')]
+    public function testAuthorizationFromApacheRequestHeaders(string $key) : void
+    {
+        $factory = $this->newFactoryWithApacheRequestHeaders([
+            $key => 'Bearer abc.def',
+            'Accept' => 'text/html',
+        ]);
+
+        $this->assertSame(
+            ['authorization' => 'Bearer abc.def'],
+            $factory->newRequest()->headers,
+        );
+    }
+
+    public function testAuthorizationFromServerIsKept() : void
+    {
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Basic dTpw';
+
+        $factory = $this->newFactoryWithApacheRequestHeaders([
+            'Authorization' => 'Bearer abc.def',
+        ]);
+
+        $this->assertSame(
+            ['authorization' => 'Basic dTpw'],
+            $factory->newRequest()->headers,
+        );
+    }
+
+    public function testAuthorizationThatIsNotAStringIsNotUsed() : void
+    {
+        $factory = $this->newFactoryWithApacheRequestHeaders([
+            'Authorization' => ['Bearer abc.def'],
+            7 => 'Bearer abc.def',
+        ]);
+
+        $this->assertSame([], $factory->newRequest()->headers);
     }
 
     public function testIntServerKey() : void
@@ -331,6 +444,29 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $_POST = ['foo' => 'bar'];
         $actual = $this->newRequest();
         $this->assertSame($_POST, $actual->body);
+    }
+
+    #[DataProvider('provideFormMethod')]
+    public function testBodyTypeForm(string $method) : void
+    {
+        $_SERVER['REQUEST_METHOD'] = $method;
+        $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+
+        $actual = $this->newRequest(
+            bodyStream: new RequestBodyStream('a=1&b[c]=2'),
+        );
+
+        $this->assertSame(['a' => '1', 'b' => ['c' => '2']], $actual->body);
+    }
+
+    public function testBodyTypeFormKeepsPost() : void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+        $_POST = ['x' => 'y'];
+
+        $actual = $this->newRequest(bodyStream: new RequestBodyStream('a=1'));
+        $this->assertSame(['x' => 'y'], $actual->body);
     }
 
     public function testBodyTypeJson() : void
@@ -514,6 +650,46 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $this->expectException(RequestException::class);
         $this->expectExceptionMessage('Could not determine host and port.');
         $this->newRequest();
+    }
+
+    #[DataProvider('provideInvalidServerName')]
+    public function testServerNameWithInvalidCharacterIsNotUsed(
+        string $name,
+    ) : void
+    {
+        unset($_SERVER['SERVER_ADDR']);
+        $_SERVER['SERVER_NAME'] = $name;
+        $this->expectException(RequestException::class);
+        $this->expectExceptionMessage('Could not determine host and port.');
+        $this->newRequest();
+    }
+
+    public function testServerAddrWithUnclosedBracketIsNotUsed() : void
+    {
+        $_SERVER['SERVER_ADDR'] = '[::1x';
+        $_SERVER['SERVER_NAME'] = 'example.com';
+        $this->assertSame('example.com', $this->newRequest()->uri->host);
+    }
+
+    public function testAsteriskFormUri() : void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'OPTIONS';
+        $_SERVER['HTTP_HOST'] = 'example.com';
+        $_SERVER['REQUEST_URI'] = '*';
+
+        $this->assertSame('http://example.com', (string) $this->newRequest()->uri);
+    }
+
+    public function testAuthorityFormUri() : void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'CONNECT';
+        $_SERVER['HTTP_HOST'] = 'example.com:443';
+        $_SERVER['REQUEST_URI'] = 'example.com:443';
+
+        $this->assertSame(
+            'http://example.com:443',
+            (string) $this->newRequest()->uri,
+        );
     }
 
     public function testRequestsDoNotShareReferencesWithTheGlobals() : void

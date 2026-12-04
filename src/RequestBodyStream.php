@@ -73,9 +73,32 @@ class RequestBodyStream implements StringableStream
         $this->seek($position);
     }
 
+    /**
+     * PHP would serialize the resource as the integer 0.
+     *
+     * @return array<string, mixed>
+     */
+    public function __serialize() : array
+    {
+        throw new RequestBodyStreamException(
+            'Cannot serialize a stream that encapsulates a resource.',
+        );
+    }
+
+    /**
+     * @param array<array-key, mixed> $data
+     */
+    public function __unserialize(array $data) : void
+    {
+        throw new RequestBodyStreamException(
+            'Cannot unserialize a stream that encapsulates a resource.',
+        );
+    }
+
     public function __destruct()
     {
-        if (! $this->isClosed()) {
+        // unserialize() of a C: payload skips __unserialize() and the constructor
+        if (isset($this->resource) && ! $this->isClosed()) {
             fclose($this->resource);
         }
     }
