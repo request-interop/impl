@@ -307,6 +307,41 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
                 'query' => 'baz=dib',
                 'queryParams' => ['baz' => 'dib'],
             ],
+            [
+                'IIS_WasUrlRewritten' => '1',
+                'UNENCODED_URL' => 'http://example.com/a?x=1',
+                'path' => '/a',
+                'query' => 'x=1',
+                'queryParams' => ['x' => '1'],
+            ],
+            [
+                'IIS_WasUrlRewritten' => '1',
+                'UNENCODED_URL' => 'https://example.com:8443?x=1',
+                'path' => '',
+                'query' => 'x=1',
+                'queryParams' => ['x' => '1'],
+            ],
+            [
+                'IIS_WasUrlRewritten' => '1',
+                'UNENCODED_URL' => '*',
+                'path' => '',
+                'query' => null,
+                'queryParams' => null,
+            ],
+            [
+                'IIS_WasUrlRewritten' => '1',
+                'UNENCODED_URL' => 'example.com:443',
+                'path' => '',
+                'query' => null,
+                'queryParams' => null,
+            ],
+            [
+                'IIS_WasUrlRewritten' => '1',
+                'UNENCODED_URL' => 'index.php?x=1',
+                'path' => '',
+                'query' => 'x=1',
+                'queryParams' => ['x' => '1'],
+            ],
         ];
     }
 
@@ -443,6 +478,45 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
 
         $this->assertSame(
             ['authorization' => 'Basic dTpw'],
+            $factory->newRequest()->headers,
+        );
+    }
+
+    public function testAuthorizationFromRedirect() : void
+    {
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Bearer abc.def';
+
+        $factory = $this->newFactoryWithApacheRequestHeaders([
+            'Authorization' => 'Basic dTpw',
+        ]);
+
+        $this->assertSame(
+            ['authorization' => 'Bearer abc.def'],
+            $factory->newRequest()->headers,
+        );
+    }
+
+    public function testAuthorizationFromServerIsKeptOverRedirect() : void
+    {
+        $_SERVER['HTTP_AUTHORIZATION'] = 'Basic dTpw';
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = 'Bearer abc.def';
+
+        $this->assertSame(
+            ['authorization' => 'Basic dTpw'],
+            $this->newRequest()->headers,
+        );
+    }
+
+    public function testEmptyRedirectAuthorizationIsNotUsed() : void
+    {
+        $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] = '';
+
+        $factory = $this->newFactoryWithApacheRequestHeaders([
+            'Authorization' => 'Bearer abc.def',
+        ]);
+
+        $this->assertSame(
+            ['authorization' => 'Bearer abc.def'],
             $factory->newRequest()->headers,
         );
     }

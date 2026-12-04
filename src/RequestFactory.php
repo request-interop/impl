@@ -186,6 +186,15 @@ abstract class RequestFactory implements RequestStructFactory
                 ->_SERVER['CONTENT_TYPE'];
         }
 
+        // an .htaccess rewrite under PHP-FPM can leave Authorization only here
+        if (
+            ! isset($headers['authorization'])
+            && ($this->globals->_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '') !== ''
+        ) {
+            $headers['authorization'] = (string) $this->globals
+                ->_SERVER['REDIRECT_HTTP_AUTHORIZATION'];
+        }
+
         // Apache with mod_php leaves Authorization out of $_SERVER
         if (! isset($headers['authorization'])) {
             foreach ($this->getApacheRequestHeaders() as $key => $val) {
@@ -386,6 +395,27 @@ abstract class RequestFactory implements RequestStructFactory
     /**
      * @return array{path:string, query:?string}
      */
+    protected function splitTarget(string $target) : array
+    {
+        // an absolute-form request target carries a scheme and authority
+        $target = (string) preg_replace(
+            '~^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*~',
+            '',
+            $target,
+        );
+
+        $parts = explode('?', $target, 2);
+
+        return [
+            // an asterisk-form or authority-form request target has no path
+            'path' => str_starts_with($parts[0], '/') ? $parts[0] : '',
+            'query' => $parts[1] ?? null,
+        ];
+    }
+
+    /**
+     * @return array{path:string, query:?string}
+     */
     protected function getUriPathAndQuery() : array
     {
         $server = $this->globals->_SERVER
@@ -400,30 +430,21 @@ abstract class RequestFactory implements RequestStructFactory
             $server['IIS_WasUrlRewritten'] === '1'
             && $server['UNENCODED_URL'] !== ''
         ) {
-            $parts = explode(
-                '?',
+            return $this->splitTarget(
                 $this->removeFragment((string) $server['UNENCODED_URL']),
-                2,
             );
-
-            return ['path' => $parts[0], 'query' => $parts[1] ?? null];
         }
 
         if (isset($server['REQUEST_URI'])) {
-            // an absolute-form request target carries a scheme and authority
-            $target = (string) preg_replace(
-                '~^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*~',
-                '',
-                $server['REQUEST_URI'],
+            $parts = $this->splitTarget(
+                $this->removeFragment($server['REQUEST_URI']),
             );
 
-            $parts = explode('?', $this->removeFragment($target), 2);
             $query = $server['QUERY_STRING'] ?? '';
 
             return [
-                // an asterisk-form or authority-form request target has no path
-                'path' => str_starts_with($parts[0], '/') ? $parts[0] : '',
-                'query' => $query === '' ? $parts[1] ?? null : $query,
+                'path' => $parts['path'],
+                'query' => $query === '' ? $parts['query'] : $query,
             ];
         }
 

@@ -50,6 +50,8 @@ extension, an XML body gives `$_POST`.
 ## Request Headers
 
 The `$headers` come from the `HTTP_*`, `CONTENT_TYPE`, and `CONTENT_LENGTH`
-values in `$_SERVER`. Under Apache with `mod_php`, `$_SERVER` has no
-`HTTP_AUTHORIZATION` by default, so the `authorization` header then comes from
-`apache_request_headers()`.
+values in `$_SERVER`. When `$_SERVER` has no `HTTP_AUTHORIZATION`, the
+`authorization` header comes from `REDIRECT_HTTP_AUTHORIZATION`, which an
+`.htaccess` rewrite under PHP-FPM can leave instead, or else from
+`apache_request_headers()`, since under Apache with `mod_php` `$_SERVER` has no
+`HTTP_AUTHORIZATION` by default.
