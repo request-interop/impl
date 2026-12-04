@@ -410,6 +410,26 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         return [['<script>'], ['a%zz'], ["a\x01b"], ['a\\b'], ['[::1']];
     }
 
+    /**
+     * @return array<string, array{bool}>
+     */
+    public static function provideLibxmlInternalErrors() : array
+    {
+        return ['off' => [false], 'on' => [true]];
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function provideMethodWhitespace() : array
+    {
+        return [
+            'leading' => [' get', 'GET'],
+            'trailing' => ["post\t", 'POST'],
+            'only whitespace' => ['  ', 'GET'],
+        ];
+    }
+
     protected function setUp() : void
     {
         $_COOKIE = [];
@@ -687,6 +707,47 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $this->assertSame(['foo' => 'bar'], $actual->body);
     }
 
+    public function testBodyTypeJsonKeepsABigIntAsAString() : void
+    {
+        $_SERVER['CONTENT_TYPE'] = 'application/json';
+
+        $actual = $this->newRequest(
+            bodyStream: new RequestBodyStream('{"n":12345678901234567890}'),
+        );
+
+        $this->assertSame(['n' => '12345678901234567890'], $actual->body);
+    }
+
+    public function testBodyTypeIsLowercased() : void
+    {
+        $_SERVER['CONTENT_TYPE'] = 'Application/JSON; charset=UTF-8';
+
+        $actual = $this->newRequest(
+            bodyStream: new RequestBodyStream('{"foo":"bar"}'),
+        );
+
+        $this->assertSame(['foo' => 'bar'], $actual->body);
+    }
+
+    #[DataProvider('provideLibxmlInternalErrors')]
+    public function testBodyTypeXmlRestoresLibxmlErrorHandling(bool $before) : void
+    {
+        $_SERVER['CONTENT_TYPE'] = 'application/xml';
+        $old = libxml_use_internal_errors($before);
+
+        try {
+            $this->newRequest(
+                bodyStream: new RequestBodyStream('<a><b>1</b></a>'),
+            );
+
+            $after = libxml_use_internal_errors($old);
+        } finally {
+            libxml_use_internal_errors($old);
+        }
+
+        $this->assertSame($before, $after);
+    }
+
     public function testBodyTypeXml_application() : void
     {
         $_SERVER += ['CONTENT_TYPE' => 'application/xml'];
@@ -780,6 +841,13 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $_SERVER['REQUEST_METHOD'] = '';
         $actual = $this->newRequest();
         $this->assertSame('GET', $actual->method);
+    }
+
+    #[DataProvider('provideMethodWhitespace')]
+    public function testMethodIsTrimmed(string $method, string $expect) : void
+    {
+        $_SERVER['REQUEST_METHOD'] = $method;
+        $this->assertSame($expect, $this->newRequest()->method);
     }
 
     #[DataProvider('provideMethodOverride')]
