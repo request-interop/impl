@@ -3,13 +3,16 @@ declare(strict_types=1);
 
 namespace RequestInterop\Impl\Readonly;
 
+use ArrayObject;
 use RequestInterop\Impl\RequestBodyStream;
 use RequestInterop\Impl\RequestException;
 use RequestInterop\Impl\RequestFactory;
 use RequestInterop\Impl\RequestFactoryTestCase;
 use UploadInterop\Impl\Upload;
+use UploadInterop\Impl\UploadException;
 use UploadInterop\Impl\UploadFactory;
 use UploadInterop\Interface\UploadStruct;
+use UriInterop\Impl\UriException;
 
 #[\PHPUnit\Framework\Attributes\BackupGlobals(true)]
 class ReadonlyRequestFactoryTest extends RequestFactoryTestCase
@@ -94,5 +97,39 @@ class ReadonlyRequestFactoryTest extends RequestFactoryTestCase
 
         $this->expectException(RequestException::class);
         $factory->newRequest();
+    }
+
+    public function testUriCannotBeReinitialized() : void
+    {
+        $request = $this->newRequest();
+        assert($request instanceof ReadonlyRequest);
+
+        $this->expectException(UriException::class);
+
+        $request->uri
+            ->__construct(scheme: 'https', host: 'evil.example', path: '/pwned');
+    }
+
+    public function testUriRefusesDynamicProperty() : void
+    {
+        $request = $this->newRequest();
+        assert($request instanceof ReadonlyRequest);
+
+        $this->expectException(UriException::class);
+
+        /** @phpstan-ignore property.notFound (intentionally undeclared) */
+        $request->uri->extra = new ArrayObject();
+    }
+
+    public function testUploadRefusesDynamicProperty() : void
+    {
+        $_FILES = ['f' => ['tmp_name' => '/tmp/a', 'error' => 0]];
+        $upload = $this->newRequest()->uploads['f'];
+        assert($upload instanceof Upload);
+
+        $this->expectException(UploadException::class);
+
+        /** @phpstan-ignore property.notFound (intentionally undeclared) */
+        $upload->extra = new ArrayObject();
     }
 }

@@ -16,9 +16,9 @@
     },
     "require": {
         "php": ">=8.4",
-        "request-interop/interface": "^1.0",
-        "uri-interop/impl": "^1.0",
-        "upload-interop/impl": "^1.0"
+        "request-interop/interface": "^1.1",
+        "uri-interop/impl": "^1.1",
+        "upload-interop/impl": "^1.1"
     },
     "autoload-dev": {
         "psr-4": {

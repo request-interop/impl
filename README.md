@@ -25,6 +25,18 @@ $request = $factory->newRequest();
 assert($request instanceof MutableRequest);
 ```
 
+## Exceptions
+
+Constructing either factory throws a `RequestException` when no host can be
+found, as under the CLI: `$_SERVER` has no usable `Host` header,
+`SERVER_ADDR`, or `SERVER_NAME`. It also throws one when the upload factory
+cannot parse `$_FILES`, with the upload factory's exception as the previous
+one.
+
+When an upload factory given to `ReadonlyRequestFactory` returns an upload
+that is not an `UploadStruct` with readonly properties, `newRequest()` throws
+a `RequestException`.
+
 ## Request Method
 
 The `$method` comes from `REQUEST_METHOD`, or is `GET` if that is missing or

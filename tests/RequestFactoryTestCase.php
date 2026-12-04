@@ -198,6 +198,20 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
                 'query' => '',
                 'queryParams' => [],
             ],
+
+            // the query is kept as given, though PHP parses it otherwise
+            [
+                'REQUEST_URI' => '/p?a.b=1&flag&q=a+b&c[]=1',
+                'QUERY_STRING' => 'a.b=1&flag&q=a+b&c[]=1',
+                'path' => '/p',
+                'query' => 'a.b=1&flag&q=a+b&c[]=1',
+                'queryParams' => [
+                    'a_b' => '1',
+                    'flag' => '',
+                    'q' => 'a b',
+                    'c' => ['1'],
+                ],
+            ],
             [
                 'PHP_SELF' => '/index.php',
                 'QUERY_STRING' => '',
