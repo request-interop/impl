@@ -6,6 +6,7 @@ namespace RequestInterop\Impl;
 use RequestInterop\Interface\RequestStruct;
 use RequestInterop\Interface\RequestStructFactory;
 use RequestInterop\Interface\RequestTypeAliases;
+use Throwable;
 use UploadInterop\Impl\UploadFactory;
 use UploadInterop\Interface\UploadStructFactory;
 use UploadInterop\Interface\UploadTypeAliases;
@@ -76,7 +77,7 @@ abstract class RequestFactory implements RequestStructFactory
 
         /** @var string[] */
         $parts = explode(';', (string) $this->headers['content-type']);
-        $part = (string) array_shift($parts);
+        $part = trim((string) array_shift($parts), " \t");
         $regex = '/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+\/[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/';
 
         if (preg_match($regex, $part) === 1) {
@@ -130,7 +131,7 @@ abstract class RequestFactory implements RequestStructFactory
 
         // headers prefixed with HTTP_*
         foreach ($this->globals->_SERVER as $key => $val) {
-            if (substr($key, 0, 5) === 'HTTP_') {
+            if (is_string($key) && substr($key, 0, 5) === 'HTTP_') {
                 $key = substr($key, 5);
                 $key = str_replace('_', '-', strtolower($key));
                 $headers[$key] = (string) $val;
@@ -138,12 +139,12 @@ abstract class RequestFactory implements RequestStructFactory
         }
 
         // RFC 3875 headers not prefixed with HTTP_*
-        if (isset($this->globals->_SERVER['CONTENT_LENGTH'])) {
+        if (($this->globals->_SERVER['CONTENT_LENGTH'] ?? '') !== '') {
             $headers['content-length'] = (string) $this->globals
                 ->_SERVER['CONTENT_LENGTH'];
         }
 
-        if (isset($this->globals->_SERVER['CONTENT_TYPE'])) {
+        if (($this->globals->_SERVER['CONTENT_TYPE'] ?? '') !== '') {
             $headers['content-type'] = (string) $this->globals
                 ->_SERVER['CONTENT_TYPE'];
         }
@@ -156,19 +157,26 @@ abstract class RequestFactory implements RequestStructFactory
      */
     protected function getMethod() : string
     {
-        $method = strtoupper($this->globals->_SERVER['REQUEST_METHOD'] ?? '');
-
-        if ($method === 'POST' && isset($this->headers['x-http-method-override'])) {
-            $method = $this->headers['x-http-method-override'];
-        }
-
-        $method = trim($method);
+        $method = strtoupper(
+            trim($this->globals->_SERVER['REQUEST_METHOD'] ?? ''),
+        );
 
         if ($method === '') {
-            throw new RequestException('Could not determine HTTP method.');
+            $method = 'GET';
         }
 
-        return strtoupper((string) $method);
+        $override = strtoupper(
+            trim($this->headers['x-http-method-override'] ?? ''),
+        );
+
+        if (
+            $method === 'POST'
+            && preg_match('/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/D', $override) === 1
+        ) {
+            $method = $override;
+        }
+
+        return $method;
     }
 
     /**
@@ -176,7 +184,15 @@ abstract class RequestFactory implements RequestStructFactory
      */
     protected function getUploads()
     {
-        return $this->uploadFactory->newUploadsFromFiles($this->globals->_FILES);
+        try {
+            return $this->uploadFactory
+                ->newUploadsFromFiles($this->globals->_FILES);
+        } catch (Throwable $e) {
+            throw new RequestException(
+                "Could not parse uploads: {$e->getMessage()}",
+                previous: $e,
+            );
+        }
     }
 
     /**
@@ -201,46 +217,56 @@ abstract class RequestFactory implements RequestStructFactory
     protected function getUriHostAndPort() : array
     {
         $server = $this->globals->_SERVER
-            + ['HTTP_HOST' => null, 'SERVER_ADDR' => null, 'SERVER_PORT' => null];
+            + [
+                'HTTP_HOST' => null,
+                'SERVER_ADDR' => null,
+                'SERVER_NAME' => null,
+                'SERVER_PORT' => null,
+            ];
 
-        if ($server['SERVER_PORT'] !== null) {
-            $server['SERVER_PORT'] = (int) $server['SERVER_PORT'];
-        }
-
+        // a host header with userinfo, a path, or a bad port is not used
         if (
             is_string($server['HTTP_HOST'])
             && preg_match(
-                '~^(?<host>(\[.*]|[^:])*)(:(?<port>[^/?#]*))?$~x',
-                (string) $server['HTTP_HOST'],
+                '~^(?<host>\[[0-9A-Fa-f:.]+]|[^\s,:/?#@\[\]]+)(:(?<port>[0-9]*))?$~D',
+                $server['HTTP_HOST'],
                 $matches,
                 PREG_UNMATCHED_AS_NULL,
             )
+            && (int) $matches['port'] <= 65535
         ) {
             return [
-                'host' => $matches['host'] ?? '',
-                'port' => $matches['port'] === null
-                    ? $server['SERVER_PORT']
+                'host' => $matches['host'],
+                'port' => ($matches['port'] ?? '') === ''
+                    ? null
                     : (int) $matches['port'],
             ];
         }
 
-        if ($server['SERVER_ADDR'] === null) {
-            throw new RequestException('Could not determine host and port.');
+        $port = $this->getServerPort($server['SERVER_PORT']);
+
+        foreach ([$server['SERVER_ADDR'], $server['SERVER_NAME']] as $host) {
+            if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+                return ['host' => "[{$host}]", 'port' => $port];
+            }
+
+            if (
+                is_string($host) && preg_match('~^[^\s,:/?#@\[\]]+$~D', $host) === 1
+            ) {
+                return ['host' => $host, 'port' => $port];
+            }
         }
 
-        if (
-            filter_var($server['SERVER_ADDR'], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
-        ) {
-            return [
-                'host' => (string) $server['SERVER_ADDR'],
-                'port' => $server['SERVER_PORT'],
-            ];
+        throw new RequestException('Could not determine host and port.');
+    }
+
+    protected function getServerPort(?string $port) : ?int
+    {
+        if ($port === null || preg_match('/^[0-9]+$/D', $port) !== 1) {
+            return null;
         }
 
-        return [
-            'host' => '[' . $server['SERVER_ADDR'] . ']',
-            'port' => $server['SERVER_PORT'],
-        ];
+        return (int) $port <= 65535 ? (int) $port : null;
     }
 
     /**
@@ -266,15 +292,27 @@ abstract class RequestFactory implements RequestStructFactory
         }
 
         if (isset($server['REQUEST_URI'])) {
-            $parts = explode('?', $server['REQUEST_URI'], 2);
-            $path = $parts[0];
-            $query = $server['QUERY_STRING'] ?? $parts[1] ?? null;
-            return ['path' => $path, 'query' => $query];
+            // an absolute-form request target carries a scheme and authority
+            $target = (string) preg_replace(
+                '~^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*~',
+                '',
+                $server['REQUEST_URI'],
+            );
+
+            $parts = explode('?', $target, 2);
+            $query = $server['QUERY_STRING'] ?? '';
+
+            return [
+                'path' => $parts[0],
+                'query' => $query === '' ? $parts[1] ?? null : $query,
+            ];
         }
 
         return [
             'path' => (string) $server['PHP_SELF'],
-            'query' => $server['QUERY_STRING'],
+            'query' => $server['QUERY_STRING'] === ''
+                ? null
+                : $server['QUERY_STRING'],
         ];
     }
 }

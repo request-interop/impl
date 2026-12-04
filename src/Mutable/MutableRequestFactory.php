@@ -28,7 +28,7 @@ class MutableRequestFactory extends RequestFactory
             query: $this->globals->_GET,
             server: $this->globals->_SERVER,
             uploads: $this->uploads,
-            uri: $this->uri,
+            uri: clone $this->uri,
         );
     }
 

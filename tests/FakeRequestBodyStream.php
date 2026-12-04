@@ -10,4 +10,19 @@ class FakeRequestBodyStream extends RequestBodyStream
     {
         $this->resource = $resource;
     }
+
+    public function callTell() : int
+    {
+        return $this->tell();
+    }
+
+    public function callSeek(int $offset) : void
+    {
+        $this->seek($offset);
+    }
+
+    public function callRead(?int $length) : string
+    {
+        return $this->read($length);
+    }
 }

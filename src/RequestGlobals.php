@@ -32,19 +32,67 @@ readonly class RequestGlobals
 
     public function __construct()
     {
-        /** @var request_cookies_array $_COOKIE */
-        $this->_COOKIE = $_COOKIE;
+        /** @var request_cookies_array $cookie */
+        $cookie = $this->copy($_COOKIE);
+        $this->_COOKIE = $cookie;
 
-        /** @var request_query_array $_GET */
-        $this->_GET = $_GET;
+        /** @var request_query_array $get */
+        $get = $this->copy($_GET);
+        $this->_GET = $get;
 
-        /** @var upload_files_array $_FILES */
-        $this->_FILES = $_FILES;
+        /** @var upload_files_array $files */
+        $files = $this->copy($_FILES);
+        $this->_FILES = $files;
 
-        /** @var request_body_array $_POST */
-        $this->_POST = $_POST;
+        /** @var request_body_array $post */
+        $post = $this->copy($_POST);
+        $this->_POST = $post;
 
-        /** @var request_server_array $_SERVER */
-        $this->_SERVER = $_SERVER;
+        $this->_SERVER = $this->copyServer($_SERVER);
+    }
+
+    /**
+     * Rebuilds an array by value, so that a reference element in the original
+     * does not stay shared with the copy.
+     *
+     * @param array<array-key, mixed> $array
+     * @return array<array-key, mixed>
+     */
+    protected function copy(array $array, int $depth = 64) : array
+    {
+        if ($depth === 0) {
+            // an array that references itself would otherwise recurse forever
+            return $array;
+        }
+
+        $copy = [];
+
+        foreach ($array as $key => $val) {
+            $copy[$key] = is_array($val) ? $this->copy($val, $depth - 1) : $val;
+        }
+
+        return $copy;
+    }
+
+    /**
+     * Casts each scalar value to a string, and drops any other (such as `argv`).
+     *
+     * @param array<array-key, mixed> $server
+     * @return request_server_array
+     */
+    protected function copyServer(array $server) : array
+    {
+        $copy = [];
+
+        foreach ($server as $key => $val) {
+            if (is_float($val)) {
+                // (string) rounds to the precision ini; var_export() round-trips
+                $copy[$key] = var_export($val, true);
+            } elseif (is_scalar($val)) {
+                $copy[$key] = (string) $val;
+            }
+        }
+
+        return $copy;
     }
 }

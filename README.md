@@ -10,7 +10,7 @@ use RequestInterop\Impl\Readonly\ReadonlyRequestFactory;
 
 $factory = new ReadonlyRequestFactory();
 $request = $factory->newRequest();
-assert($request instanceof ReadonlyRequest::class);
+assert($request instanceof ReadonlyRequest);
 ```
 
 
@@ -22,5 +22,11 @@ use RequestInterop\Impl\Mutable\MutableRequestFactory;
 
 $factory = new MutableRequestFactory();
 $request = $factory->newRequest();
-assert($request instanceof MutableRequest::class);
+assert($request instanceof MutableRequest);
 ```
+
+## Request Method
+
+The `$method` comes from `REQUEST_METHOD`, or is `GET` if that is missing or
+empty. On a `POST`, an `X-HTTP-Method-Override` header whose value is a valid
+method token (e.g. `PATCH`) replaces it; any other value leaves the `POST`.

@@ -8,6 +8,11 @@ use StreamInterop\Interface\StringableStream;
 class RequestBodyStream implements StringableStream
 {
     /**
+     * How much of the body to read at a time.
+     */
+    protected const int INPUT_CHUNK = 65536;
+
+    /**
      * @inheritdoc
      */
     public array $metadata {
@@ -20,6 +25,11 @@ class RequestBodyStream implements StringableStream
      * @var resource
      */
     protected mixed $resource;
+
+    /**
+     * Has the whole body been read once, so that any seek can succeed?
+     */
+    protected bool $isLoaded = false;
 
     public function __construct(?string $content = null)
     {
@@ -34,6 +44,33 @@ class RequestBodyStream implements StringableStream
         }
 
         $this->resource = $resource;
+    }
+
+    /**
+     * Gives the clone its own handle, so that destroying one does not close
+     * the resource of the other.
+     */
+    public function __clone()
+    {
+        if (! $this->isOpen()) {
+            return;
+        }
+
+        $position = $this->tell();
+
+        if (($this->metadata['uri'] ?? '') === 'php://input') {
+            $resource = fopen('php://input', 'rb');
+            assert(is_resource($resource));
+        } else {
+            $content = $this->subString(0);
+            $resource = fopen('php://memory', 'wb+');
+            assert(is_resource($resource));
+            fwrite($resource, $content);
+        }
+
+        $this->resource = $resource;
+        $this->isLoaded = false;
+        $this->seek($position);
     }
 
     public function __destruct()
@@ -69,24 +106,68 @@ class RequestBodyStream implements StringableStream
 
     /**
      * @inheritdoc
+     * @param ?int $length
      */
     public function subString(int $offset, ?int $length = null) : string
     {
-        $initial = $this->tell();
-
-        if ($offset < 0) {
-            $this->seek($offset, SEEK_END);
-        } else {
-            $this->seek($offset);
+        if ($length !== null && $length < 0) {
+            throw new RequestBodyStreamException(
+                "Call to subString() failed; length must be null or 0 or more, got {$length}.",
+            );
         }
 
-        $string = $this->read($length);
-        $this->seek($initial);
+        $initial = $this->tell();
+
+        try {
+            $this->load();
+
+            if ($offset < 0) {
+                $this->seek($offset, SEEK_END);
+            } else {
+                $this->seek($offset);
+            }
+
+            $string = $this->read($length);
+        } finally {
+            $this->seek($initial);
+        }
+
         return $string;
+    }
+
+    /**
+     * Reads the whole body once; php://input seeks only within what has been
+     * read, as for a PUT.
+     */
+    protected function load() : void
+    {
+        if ($this->isLoaded) {
+            return;
+        }
+
+        do {
+            $chunk = fread($this->resource, self::INPUT_CHUNK);
+
+            if ($chunk === false) {
+                throw new RequestBodyStreamException("Read failed on request body");
+            }
+        } while ($chunk !== '' && ! feof($this->resource));
+
+        $this->isLoaded = true;
+    }
+
+    protected function assertIsOpen(string $operation) : void
+    {
+        if (! $this->isOpen()) {
+            throw new RequestBodyStreamException(
+                "{$operation} failed on request body; the resource is not open",
+            );
+        }
     }
 
     protected function tell() : int
     {
+        $this->assertIsOpen('Tell');
         $position = ftell($this->resource);
 
         if ($position === false) {
@@ -98,6 +179,7 @@ class RequestBodyStream implements StringableStream
 
     protected function seek(int $offset, int $whence = SEEK_SET) : void
     {
+        $this->assertIsOpen('Seek');
         $result = fseek($this->resource, $offset, $whence);
 
         if ($result === -1) {
@@ -107,6 +189,7 @@ class RequestBodyStream implements StringableStream
 
     protected function read(?int $length) : string
     {
+        $this->assertIsOpen('Read');
         $string = stream_get_contents($this->resource, $length);
 
         if ($string === false) {

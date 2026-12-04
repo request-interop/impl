@@ -4,20 +4,39 @@ declare(strict_types=1);
 namespace RequestInterop\Impl\Mutable;
 
 use RequestInterop\Impl\RequestBodyStream;
+use RequestInterop\Impl\RequestFactory;
 use RequestInterop\Impl\RequestFactoryTestCase;
-use RequestInterop\Interface\RequestStruct;
 
 #[\PHPUnit\Framework\Attributes\BackupGlobals(true)]
 class MutableRequestFactoryTest extends RequestFactoryTestCase
 {
-    protected function newRequest(
+    protected function newFactory(
         ?RequestBodyStream $bodyStream = null,
-    ) : RequestStruct
+    ) : RequestFactory
     {
-        $factory = $bodyStream
+        return $bodyStream
             ? new MutableRequestFactory(bodyStream: $bodyStream)
             : new MutableRequestFactory();
+    }
 
-        return $factory->newRequest();
+    public function testRequestsDoNotShareObjectsOrReferences() : void
+    {
+        $_POST = ['x' => 'one'];
+        $_SERVER['HTTP_HOST'] = 'example.com';
+
+        // leaves the last element a reference
+        foreach ($_POST as &$post) {
+        }
+
+        $factory = new MutableRequestFactory();
+        $first = $factory->newRequest();
+        $second = $factory->newRequest();
+
+        $first->uri->host = 'evil.example';
+        $first->body['x'] = 'CHANGED';
+
+        $this->assertSame('example.com', $second->uri->host);
+        $this->assertSame('one', $second->body['x']);
+        $this->assertSame('one', $_POST['x']);
     }
 }

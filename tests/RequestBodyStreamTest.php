@@ -3,8 +3,18 @@ declare(strict_types=1);
 
 namespace RequestInterop\Impl;
 
+use PHPUnit\Framework\Attributes\DataProvider;
+
 class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
 {
+    /**
+     * @return array<array{int}>
+     */
+    public static function provideNegativeLength() : array
+    {
+        return [[-1], [-2]];
+    }
+
     protected function setUp() : void
     {
         if (! in_array('fake', stream_get_wrappers())) {
@@ -12,12 +22,22 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         }
 
         FakeStream::reset();
+
+        if (! in_array('partial', stream_get_wrappers())) {
+            stream_wrapper_register('partial', FakePartialStream::class);
+        }
+
+        FakePartialStream::reset();
     }
 
     protected function tearDown() : void
     {
         if (in_array('fake', stream_get_wrappers())) {
             stream_wrapper_unregister('fake');
+        }
+
+        if (in_array('partial', stream_get_wrappers())) {
+            stream_wrapper_unregister('partial');
         }
     }
 
@@ -66,5 +86,130 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         $this->expectException(RequestBodyStreamException::class);
         $this->expectExceptionMessage('Seek failed on request body');
         $stream->__toString();
+    }
+
+    public function testFailedSubStringRestoresPointer() : void
+    {
+        $stream = new FakeRequestBodyStream('hello world');
+        $stream->callSeek(3);
+
+        try {
+            $stream->subString(-100);
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame('Seek failed on request body', $e->getMessage());
+        }
+
+        $this->assertSame(3, $stream->callTell());
+        $this->assertSame('hello world', (string) $stream);
+    }
+
+    public function testSubStringReadsBodyBeforeFirstSeek() : void
+    {
+        $stream = new FakeRequestBodyStream('');
+        $resource = fopen('partial://test', 'r+');
+        assert(is_resource($resource));
+        $stream->setResource($resource);
+
+        $this->assertSame('world', $stream->subString(-5));
+        $this->assertSame('hello world', (string) $stream);
+        $this->assertSame('ello', $stream->subString(1, 4));
+        $this->assertSame(0, $stream->callTell());
+    }
+
+    public function testClonedStreamDestroyedLeavesOriginalOpen() : void
+    {
+        $stream = new RequestBodyStream('hello world');
+        $clone = clone $stream;
+        unset($clone);
+
+        $this->assertTrue($stream->isOpen());
+        $this->assertSame('hello world', (string) $stream);
+    }
+
+    public function testOriginalStreamDestroyedLeavesCloneOpen() : void
+    {
+        $stream = new FakeRequestBodyStream('hello world');
+        $stream->callSeek(6);
+        $clone = clone $stream;
+        unset($stream);
+
+        $this->assertTrue($clone->isOpen());
+        $this->assertSame(6, $clone->callTell());
+        $this->assertSame('hello world', (string) $clone);
+    }
+
+    public function testClonedInputStreamReopensInput() : void
+    {
+        $stream = new RequestBodyStream();
+        $clone = clone $stream;
+        unset($stream);
+
+        $this->assertTrue($clone->isOpen());
+        $this->assertSame('php://input', $clone->metadata['uri'] ?? null);
+    }
+
+    public function testDestruct() : void
+    {
+        $stream = new RequestBodyStream('hello world');
+        $stream->__destruct();
+        $this->assertTrue($stream->isClosed());
+    }
+
+    #[DataProvider('provideNegativeLength')]
+    public function testSubStringNegativeLength(int $length) : void
+    {
+        $stream = new RequestBodyStream('hello world');
+        $this->expectException(RequestBodyStreamException::class);
+
+        $this->expectExceptionMessage(
+            "Call to subString() failed; length must be null or 0 or more, got {$length}.",
+        );
+
+        $stream->subString(0, $length);
+    }
+
+    public function testClosedResource() : void
+    {
+        $stream = new FakeRequestBodyStream('hello world');
+        $resource = fopen('php://memory', 'w+b');
+        assert(is_resource($resource));
+        fclose($resource);
+        $stream->setResource($resource);
+
+        $this->assertTrue($stream->isClosed());
+
+        try {
+            (string) $stream;
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Tell failed on request body; the resource is not open',
+                $e->getMessage(),
+            );
+        }
+    }
+
+    public function testSeekAndReadOnClosedResource() : void
+    {
+        $stream = new FakeRequestBodyStream('hello world');
+        $resource = fopen('php://memory', 'w+b');
+        assert(is_resource($resource));
+        fclose($resource);
+        $stream->setResource($resource);
+
+        try {
+            $stream->callSeek(0);
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertStringStartsWith('Seek failed', $e->getMessage());
+        }
+
+        try {
+            $stream->callRead(null);
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertStringStartsWith('Read failed', $e->getMessage());
+        }
     }
 }
