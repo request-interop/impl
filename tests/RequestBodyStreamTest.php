@@ -247,4 +247,47 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         $this->assertInstanceOf(RequestBodyStream::class, $stream);
         $stream->__destruct();
     }
+
+    public function testCannotReinitializeMemoryStream() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        try {
+            $stream->__construct('CHANGED');
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Cannot re-initialize a request body stream.',
+                $e->getMessage(),
+            );
+        }
+
+        $this->assertSame('before', (string) $stream);
+    }
+
+    public function testCannotReinitializeInputStream() : void
+    {
+        $stream = new RequestBodyStream();
+
+        try {
+            $stream->__construct('CHANGED');
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Cannot re-initialize a request body stream.',
+                $e->getMessage(),
+            );
+        }
+
+        $this->assertSame('php://input', $stream->metadata['uri'] ?? null);
+        $this->assertSame('', (string) $stream);
+    }
+
+    public function testCannotReinitializeMemoryStreamWithInput() : void
+    {
+        $stream = new RequestBodyStream('before');
+
+        $this->expectException(RequestBodyStreamException::class);
+        $stream->__construct();
+    }
 }

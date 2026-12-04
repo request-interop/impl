@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace RequestInterop\Impl\Readonly;
 
+use ReflectionClass;
+use ReflectionProperty;
 use RequestInterop\Impl\RequestBodyStream;
 use RequestInterop\Impl\RequestException;
 use RequestInterop\Interface\RequestStruct;
@@ -115,7 +117,8 @@ readonly class ReadonlyRequest implements RequestStruct
     }
 
     /**
-     * As immutable(), but for an array of UploadStruct instances.
+     * As immutable(), but for an array of UploadStruct instances whose
+     * properties are readonly.
      *
      * @template T of array
      * @param T $orig
@@ -126,7 +129,7 @@ readonly class ReadonlyRequest implements RequestStruct
         $copy = [];
 
         foreach ($orig as $key => $value) {
-            if ($value instanceof UploadStruct) {
+            if ($value instanceof UploadStruct && $this->isReadonlyUpload($value)) {
                 $copy[$key] = $value;
                 continue;
             }
@@ -140,11 +143,29 @@ readonly class ReadonlyRequest implements RequestStruct
             }
 
             throw new RequestException(
-                'Immutable uploads must be UploadStruct or array.',
+                'Immutable uploads must be readonly UploadStruct or array.',
             );
         }
 
         /** @var T */
         return $copy;
+    }
+
+    /**
+     * Tells if each UploadStruct property of an upload is readonly.
+     */
+    protected function isReadonlyUpload(UploadStruct $upload) : bool
+    {
+        $properties = (new ReflectionClass(UploadStruct::class))->getProperties();
+
+        foreach ($properties as $property) {
+            $name = $property->getName();
+
+            if (! (new ReflectionProperty($upload, $name))->isReadOnly()) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

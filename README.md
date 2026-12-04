@@ -36,7 +36,13 @@ method token (e.g. `PATCH`) replaces it; any other value leaves the `POST`.
 The `$body` comes from `$_POST`. For a `Content-Type` of `application/json`,
 `application/xml`, or `text/xml`, it is the decoded body instead. For
 `application/x-www-form-urlencoded`, it is the parsed body when `$_POST` is
-empty, as PHP leaves it for any method but an uppercase `POST`.
+empty and the method in `$_SERVER` is not exactly `POST`, since PHP fills
+`$_POST` only for that method. A `POST` keeps `$_POST`, even when PHP left it
+empty for a body over `post_max_size`.
+
+An XML body is decoded with SimpleXML, so CDATA text is kept, but an element
+with a namespace prefix is left out, and so are the attributes of an element
+that has text. Without the SimpleXML extension, an XML body gives `$_POST`.
 
 ## Request Headers
 

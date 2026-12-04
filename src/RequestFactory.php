@@ -94,11 +94,21 @@ abstract class RequestFactory implements RequestStructFactory
     protected function getBodyTypeForm() : array
     {
         // PHP fills $_POST only when the method is exactly POST
-        if ($this->globals->_POST !== []) {
+        if (
+            $this->globals->_POST !== []
+            || ($this->globals->_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+        ) {
             return $this->globals->_POST;
         }
 
-        parse_str((string) $this->bodyStream, $body);
+        // parse_str() warns past max_input_vars
+        [$body] = $this->silencedCall(
+            function () : array {
+                parse_str((string) $this->bodyStream, $body);
+
+                return $body;
+            },
+        );
 
         /** @var request_body_array */
         return $body;
@@ -127,9 +137,19 @@ abstract class RequestFactory implements RequestStructFactory
      */
     protected function getBodyTypeXml() : array
     {
+        // SimpleXML is an optional extension
+        if (! function_exists('simplexml_load_string')) {
+            return $this->globals->_POST;
+        }
+
         $oldInternalErrors = libxml_use_internal_errors(true);
         libxml_clear_errors();
-        $xml = simplexml_load_string((string) $this->bodyStream);
+
+        $xml = simplexml_load_string(
+            (string) $this->bodyStream,
+            options: LIBXML_NOCDATA,
+        );
+
         libxml_clear_errors();
         libxml_use_internal_errors($oldInternalErrors);
         $json = (string) json_encode($xml);
@@ -180,6 +200,37 @@ abstract class RequestFactory implements RequestStructFactory
         }
 
         return $headers;
+    }
+
+    /**
+     * Calls a function with PHP warnings and notices silenced, so that no
+     * error handler turns one into an exception. Returns the call's result
+     * and the first message silenced.
+     *
+     * @template T
+     * @param callable() : T $call
+     * @return array{T, ?string}
+     */
+    protected function silencedCall(callable $call) : array
+    {
+        $error = null;
+
+        set_error_handler(
+            function (
+                int $errno,
+                string $errstr,
+            ) use (&$error) : bool {
+                $error ??= $errstr;
+
+                return true;
+            },
+        );
+
+        try {
+            return [$call(), $error];
+        } finally {
+            restore_error_handler();
+        }
     }
 
     /**
@@ -366,8 +417,11 @@ abstract class RequestFactory implements RequestStructFactory
             ];
         }
 
+        $self = (string) $server['PHP_SELF'];
+
         return [
-            'path' => (string) $server['PHP_SELF'],
+            // a path with no leading slash would run into the host
+            'path' => str_starts_with($self, '/') ? $self : '',
             'query' => $server['QUERY_STRING'] === ''
                 ? null
                 : $server['QUERY_STRING'],

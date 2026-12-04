@@ -33,6 +33,12 @@ class RequestBodyStream implements StringableStream
 
     public function __construct(?string $content = null)
     {
+        if (isset($this->resource)) {
+            throw new RequestBodyStreamException(
+                'Cannot re-initialize a request body stream.',
+            );
+        }
+
         if ($content === null) {
             $resource = fopen('php://input', 'rb');
             assert(is_resource($resource));

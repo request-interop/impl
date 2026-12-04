@@ -62,4 +62,26 @@ class MutableRequestFactoryTest extends RequestFactoryTestCase
         $this->assertSame('one', $second->body['x']);
         $this->assertSame('one', $_POST['x']);
     }
+
+    public function testBodyTypeXmlWithoutSimpleXml() : void
+    {
+        $command = [
+            PHP_BINARY,
+            '-d',
+            'disable_functions=simplexml_load_string',
+            dirname(__DIR__) . DIRECTORY_SEPARATOR . 'no-simplexml.php',
+        ];
+
+        $process = proc_open(
+            $command,
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+
+        $this->assertIsResource($process);
+        $output = stream_get_contents($pipes[1]);
+        $error = stream_get_contents($pipes[2]);
+        proc_close($process);
+        $this->assertSame('{"x":"y"}', $output, (string) $error);
+    }
 }

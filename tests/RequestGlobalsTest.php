@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace RequestInterop\Impl;
 
+use ArrayObject;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 #[\PHPUnit\Framework\Attributes\BackupGlobals(true)]
@@ -147,14 +148,54 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
 
     public function testFilesKeepsAGroupArray() : void
     {
-        $group = ['tmp_name' => ['/tmp/a'], 'error' => [0]];
-        $_FILES = ['f' => $group];
+        // the array itself is the first level, and 18 levels are allowed
+        $_FILES = ['f' => ['tmp_name' => ['/tmp/a'], 'error' => [0]]];
+
+        for ($i = 1; $i < 16; $i ++) {
+            $_FILES = ['n' => $_FILES];
+        }
+
+        $this->assertSame($_FILES, (new RequestGlobals())->_FILES);
+    }
+
+    public function testFilesDropsAnArrayBelowTheGroupArray() : void
+    {
+        $_FILES = ['f' => ['tmp_name' => ['/tmp/a'], 'error' => [0]]];
 
         for ($i = 1; $i < 17; $i ++) {
             $_FILES = ['n' => $_FILES];
         }
 
-        $this->assertSame($_FILES, (new RequestGlobals())->_FILES);
+        $expect = ['f' => []];
+        $this->assertSame($expect, $this->leaf((new RequestGlobals())->_FILES));
+    }
+
+    #[DataProvider('provideSuperglobal')]
+    public function testObjectIsDropped(string $name) : void
+    {
+        $object = new ArrayObject(['x' => 'before']);
+        $GLOBALS[$name] = ['o' => $object, 'k' => 'v', 'a' => ['o' => $object]];
+
+        $globals = new RequestGlobals();
+        $object['x'] = 'CHANGED';
+
+        // a $_SERVER array element is not a string, so it is dropped
+        $expect = $name === '_SERVER' ? ['k' => 'v'] : ['k' => 'v', 'a' => []];
+        $this->assertSame($expect, $globals->$name);
+    }
+
+    #[DataProvider('provideSuperglobal')]
+    public function testNullIsKept(string $name) : void
+    {
+        $GLOBALS[$name] = ['k' => 'v', 'a' => ['n' => null]];
+        $globals = new RequestGlobals();
+
+        // $_SERVER drops a null, and an array element is not a string
+        $expect = $name === '_SERVER'
+            ? ['k' => 'v']
+            : ['k' => 'v', 'a' => ['n' => null]];
+
+        $this->assertSame($expect, $globals->$name);
     }
 
     /**

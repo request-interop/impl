@@ -100,6 +100,28 @@ class ReadonlyRequestTest extends \PHPUnit\Framework\TestCase
         $this->newRequest(['body' => ['a' => ['o' => new ArrayObject()]]]);
     }
 
+    public function testUploadWithWritablePropertiesIsRefused() : void
+    {
+        $mutable = new MutableUpload('/tmp/a', 0, 'a', null, null, null);
+
+        $this->expectException(RequestException::class);
+        $this->newRequest(['uploads' => ['f' => ['g' => $mutable]]]);
+    }
+
+    public function testUploadOfAnotherReadonlyClassIsKept() : void
+    {
+        $upload = new class ('/tmp/a', 0, 'a', null, null, null) extends Upload {
+            public function extra() : string
+            {
+                return 'kept';
+            }
+        };
+
+        $request = $this->newRequest(['uploads' => ['f' => $upload]]);
+
+        $this->assertSame($upload, $request->uploads['f']);
+    }
+
     public function testUploadsObjectOtherThanUploadStructIsRefused() : void
     {
         $this->expectException(RequestException::class);
@@ -210,18 +232,5 @@ class ReadonlyRequestTest extends \PHPUnit\Framework\TestCase
         }
 
         return $array;
-    }
-
-    public function testFactoryRefusesAnObjectInPost() : void
-    {
-        $_SERVER = ['REQUEST_METHOD' => 'POST', 'SERVER_ADDR' => '127.0.0.1'];
-        $_POST = ['o' => new ArrayObject(['x' => 'before'])];
-
-        $factory = new ReadonlyRequestFactory(
-            bodyStream: new RequestBodyStream(''),
-        );
-
-        $this->expectException(RequestException::class);
-        $factory->newRequest();
     }
 }

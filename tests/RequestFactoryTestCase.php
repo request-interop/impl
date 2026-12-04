@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace RequestInterop\Impl;
 
+use ArrayObject;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RequestInterop\Interface\RequestStruct;
 use RequestInterop\Interface\RequestTypeAliases;
@@ -248,6 +249,19 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
                 'queryParams' => ['baz' => 'dib'],
             ],
             [
+                'PHP_SELF' => 'index.php',
+                'path' => '',
+                'query' => null,
+                'queryParams' => null,
+            ],
+            [
+                'PHP_SELF' => './index.php',
+                'QUERY_STRING' => 'baz=dib',
+                'path' => '',
+                'query' => 'baz=dib',
+                'queryParams' => ['baz' => 'dib'],
+            ],
+            [
                 'IIS_WasUrlRewritten' => '1',
                 'UNENCODED_URL' => '/foo/bar?baz=dib',
                 'path' => '/foo/bar',
@@ -469,6 +483,59 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $this->assertSame(['x' => 'y'], $actual->body);
     }
 
+    public function testBodyTypeFormKeepsPostForAnotherMethod() : void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'PUT';
+        $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+        $_POST = ['x' => 'y'];
+
+        $actual = $this->newRequest(bodyStream: new RequestBodyStream('a=1'));
+        $this->assertSame(['x' => 'y'], $actual->body);
+    }
+
+    public function testBodyTypeFormIsNotParsedForAPostPhpLeftOut() : void
+    {
+        // as when the body is over post_max_size, PHP leaves $_POST empty
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+
+        $actual = $this->newRequest(bodyStream: new RequestBodyStream('a=1'));
+        $this->assertSame([], $actual->body);
+    }
+
+    public function testBodyTypeFormWithMoreFieldsThanMaxInputVars() : void
+    {
+        $max = (int) ini_get('max_input_vars');
+        $fields = [];
+
+        for ($i = 0; $i <= $max; $i ++) {
+            $fields[] = "f{$i}=1";
+        }
+
+        $_SERVER['REQUEST_METHOD'] = 'PUT';
+        $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+
+        error_clear_last();
+
+        set_error_handler(
+            function (int $errno, string $errstr) : never {
+                throw new \ErrorException($errstr, 0, $errno);
+            },
+        );
+
+        try {
+            $actual = $this->newRequest(
+                bodyStream: new RequestBodyStream(implode('&', $fields)),
+            );
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertNull(error_get_last());
+        $this->assertCount($max, $actual->body);
+        $this->assertSame('1', $actual->body['f0']);
+    }
+
     public function testBodyTypeJson() : void
     {
         $_SERVER += ['CONTENT_TYPE' => 'application/json'];
@@ -523,6 +590,19 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         );
 
         $this->assertSame($expect, $actual->body);
+    }
+
+    public function testBodyTypeXmlKeepsCdata() : void
+    {
+        $_SERVER['CONTENT_TYPE'] = 'application/xml';
+
+        $actual = $this->newRequest(
+            bodyStream: new RequestBodyStream(
+                '<a><b><![CDATA[x & y]]></b><c>z</c></a>',
+            ),
+        );
+
+        $this->assertSame(['b' => 'x & y', 'c' => 'z'], $actual->body);
     }
 
     public function testMethod() : void
@@ -721,6 +801,85 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $this->assertSame(['k' => 'v'], $actual->cookies);
         $this->assertSame('bar', $actual->server['HTTP_FOO']);
         $this->assertSame('bar', $actual->headers['foo']);
+    }
+
+    public function testObjectInTheGlobalsIsNotShared() : void
+    {
+        $object = new ArrayObject(['x' => 'before']);
+        $_GET = ['o' => $object, 'k' => 'v'];
+        $_POST = ['o' => $object, 'k' => 'v'];
+
+        $actual = $this->newRequest();
+        $object['x'] = 'CHANGED';
+
+        $this->assertSame(['k' => 'v'], $actual->query);
+        $this->assertSame(['k' => 'v'], $actual->body);
+    }
+
+    public function testUploadsNestedAsDeepAsTheAliasesAllow() : void
+    {
+        // sixteen bracketed keys make $_FILES 18 deep and $uploads 17 deep
+        $_FILES = $this->newFiles(16);
+        $uploads = $this->newRequest()->uploads;
+        $this->assertSame(17, $this->depth($uploads));
+        $this->assertInstanceOf(Upload::class, $this->bottom($uploads));
+    }
+
+    public function testUploadsNestedDeeperThanTheAliasesAllow() : void
+    {
+        // seventeen bracketed keys would make $uploads 18 deep
+        $_FILES = $this->newFiles(17);
+        $this->assertSame(17, $this->depth($this->newRequest()->uploads));
+    }
+
+    /**
+     * Returns the $_FILES of one field named `f[k0][k1]...`, with $keys keys.
+     *
+     * @return array<array-key, mixed>
+     */
+    protected function newFiles(int $keys) : array
+    {
+        $fields = [
+            'name' => 'a.txt',
+            'full_path' => 'a.txt',
+            'type' => 'text/plain',
+            'tmp_name' => '/tmp/a',
+            'error' => 0,
+            'size' => 1,
+        ];
+
+        foreach ($fields as $field => $value) {
+            for ($i = $keys - 1; $i >= 0; $i --) {
+                $value = ["k{$i}" => $value];
+            }
+
+            $fields[$field] = $value;
+        }
+
+        return ['f' => $fields];
+    }
+
+    protected function depth(mixed $value) : int
+    {
+        if (! is_array($value)) {
+            return 0;
+        }
+
+        return 1
+            + array_reduce(
+                $value,
+                fn (int $max, mixed $item) : int => max($max, $this->depth($item)),
+                0,
+            );
+    }
+
+    protected function bottom(mixed $value) : mixed
+    {
+        while (is_array($value) && $value !== []) {
+            $value = current($value);
+        }
+
+        return $value;
     }
 
     /**

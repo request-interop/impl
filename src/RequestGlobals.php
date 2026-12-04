@@ -41,7 +41,7 @@ readonly class RequestGlobals
         $this->_GET = $get;
 
         /** @var upload_files_array $files */
-        $files = $this->copy($_FILES, 19);
+        $files = $this->copy($_FILES, 18);
         $this->_FILES = $files;
 
         /** @var request_body_array $post */
@@ -52,10 +52,10 @@ readonly class RequestGlobals
     }
 
     /**
-     * Rebuilds an array by value, so that a reference element in the original
-     * does not stay shared with the copy. An array nested deeper than the
-     * aliases allow is dropped; `$_FILES` allows two more levels, for a group
-     * array and its `string[]`.
+     * Rebuilds an array by value, so that a reference or an object in the
+     * original does not stay shared with the copy; any value that is not null,
+     * scalar, or array is dropped. An array nested deeper than the aliases
+     * allow is dropped too; `$_FILES` allows one more level, for a group array.
      *
      * @param array<array-key, mixed> $array
      * @return array<array-key, mixed>
@@ -65,9 +65,9 @@ readonly class RequestGlobals
         $copy = [];
 
         foreach ($array as $key => $val) {
-            if (! is_array($val)) {
+            if (is_null($val) || is_scalar($val)) {
                 $copy[$key] = $val;
-            } elseif ($depth > 1) {
+            } elseif (is_array($val) && $depth > 1) {
                 $copy[$key] = $this->copy($val, $depth - 1);
             }
         }
