@@ -461,6 +461,15 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
             'list' => ['PUT, DELETE', 'POST'],
             'inner space' => ['PA TCH', 'POST'],
             'slash' => ['PUT/1', 'POST'],
+            'get' => ['GET', 'POST'],
+            'get in lower case' => [' get ', 'POST'],
+            'head' => ['HEAD', 'POST'],
+            'connect' => ['CONNECT', 'POST'],
+            'trace' => ['TRACE', 'POST'],
+            'delete' => ['DELETE', 'DELETE'],
+            'options' => ['OPTIONS', 'OPTIONS'],
+            'query' => ['QUERY', 'QUERY'],
+            'patch in lower case' => ['patch', 'PATCH'],
         ];
     }
 
@@ -515,6 +524,18 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
             'padded with ff' => ["\fon", 'http'],
             'leading zero' => ['01', 'http'],
             'decimal' => ['1.0', 'http'],
+        ];
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function provideBodyReadFailure() : array
+    {
+        return [
+            'json' => ['application/json'],
+            'xml' => ['application/xml'],
+            'form' => ['application/x-www-form-urlencoded'],
         ];
     }
 
@@ -865,6 +886,61 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         }
 
         $this->assertSame($before, $after);
+    }
+
+    public function testBodyTypeXmlRestoresLibxmlModeWhenTheReadFails() : void
+    {
+        $_SERVER['CONTENT_TYPE'] = 'application/xml';
+        $stream = new RequestBodyStream('<a/>');
+        $stream->__destruct();
+        $old = libxml_use_internal_errors(false);
+        $thrown = null;
+
+        try {
+            $this->newRequest(bodyStream: $stream);
+        } catch (RequestBodyStreamException $e) {
+            $thrown = $e;
+        } finally {
+            $internal = libxml_use_internal_errors($old);
+        }
+
+        $this->assertInstanceOf(RequestBodyStreamException::class, $thrown);
+        $this->assertFalse($internal);
+    }
+
+    public function testBodyTypeXmlKeepsLibxmlErrorsWhenTheReadFails() : void
+    {
+        $_SERVER['CONTENT_TYPE'] = 'application/xml';
+        $stream = new RequestBodyStream('<a/>');
+        $stream->__destruct();
+        $old = libxml_use_internal_errors(true);
+        libxml_clear_errors();
+        simplexml_load_string('<bad');
+        $thrown = null;
+
+        try {
+            $this->newRequest(bodyStream: $stream);
+        } catch (RequestBodyStreamException $e) {
+            $thrown = $e;
+        } finally {
+            $errors = libxml_get_errors();
+            libxml_clear_errors();
+            libxml_use_internal_errors($old);
+        }
+
+        $this->assertInstanceOf(RequestBodyStreamException::class, $thrown);
+        $this->assertNotSame([], $errors);
+    }
+
+    #[DataProvider('provideBodyReadFailure')]
+    public function testBodyReadFailureThrows(string $contentType) : void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'PUT';
+        $_SERVER['CONTENT_TYPE'] = $contentType;
+        $stream = new RequestBodyStream('a=1');
+        $stream->__destruct();
+        $this->expectException(RequestBodyStreamException::class);
+        $this->newRequest(bodyStream: $stream);
     }
 
     public function testBodyTypeXmlLeavesNoLibxmlErrorsWhenCallerHadThemOff() : void

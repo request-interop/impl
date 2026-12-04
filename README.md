@@ -31,7 +31,8 @@ Constructing either factory throws a `RequestException` when no host can be
 found, as under the CLI: `$_SERVER` has no usable `Host` header,
 `SERVER_ADDR`, or `SERVER_NAME`. It also throws one when the upload factory
 cannot parse `$_FILES`, with the upload factory's exception as the previous
-one.
+one, and a `RequestBodyStreamException` when it cannot read a JSON, XML, or
+form body.
 
 When an upload factory given to `ReadonlyRequestFactory` returns an upload
 that is not an `UploadStruct` with readonly properties, `newRequest()` throws
@@ -39,9 +40,11 @@ a `RequestException`.
 
 ## Request Method
 
-The `$method` comes from `REQUEST_METHOD`, or is `GET` if that is missing or
-empty. On a `POST`, an `X-HTTP-Method-Override` header whose value is a valid
-method token (e.g. `PATCH`) replaces it; any other value leaves the `POST`.
+The `$method` comes from `REQUEST_METHOD`, trimmed and in upper case, or is
+`GET` if that is missing or empty. On a `POST`, an `X-HTTP-Method-Override`
+header, trimmed and in upper case, replaces it when its value is a valid method
+token (e.g. `PATCH`) other than `GET`, `HEAD`, `CONNECT`, or `TRACE`; any other
+value leaves the `POST`.
 
 ## Request Body
 

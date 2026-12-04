@@ -142,13 +142,11 @@ abstract class RequestFactory implements RequestStructFactory
             return $this->globals->_POST;
         }
 
+        // read first, so that a failed read leaves libxml's mode as it was
+        $content = (string) $this->bodyStream;
         $oldInternalErrors = libxml_use_internal_errors(true);
         libxml_clear_errors();
-
-        $xml = simplexml_load_string(
-            (string) $this->bodyStream,
-            options: LIBXML_NOCDATA,
-        );
+        $xml = simplexml_load_string($content, options: LIBXML_NOCDATA);
 
         libxml_clear_errors();
         libxml_use_internal_errors($oldInternalErrors);
@@ -269,9 +267,11 @@ abstract class RequestFactory implements RequestStructFactory
             trim($this->headers['x-http-method-override'] ?? ''),
         );
 
+        // as in Symfony, an override to GET, HEAD, CONNECT, or TRACE is ignored
         if (
             $method === 'POST'
             && preg_match('/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/D', $override) === 1
+            && ! in_array($override, ['GET', 'HEAD', 'CONNECT', 'TRACE'], true)
         ) {
             $method = $override;
         }
@@ -365,8 +365,7 @@ abstract class RequestFactory implements RequestStructFactory
     }
 
     /**
-     * Is it a reg-name or a bracketed IPv6 address, as RFC 3986 allows? A
-     * comma is left out, since it can join several hosts.
+     * Is it a reg-name without a comma, or a bracketed IPv6 address?
      */
     protected function isHost(string $host) : bool
     {

@@ -185,8 +185,8 @@ class RequestBodyStream implements StringableStream
     }
 
     /**
-     * Reads the whole body once; php://input seeks only within what has been
-     * read, as for a PUT.
+     * Reads the whole body once; a seek on php://input past what was read
+     * leaves nothing to read.
      */
     protected function load() : void
     {
