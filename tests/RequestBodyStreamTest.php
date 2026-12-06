@@ -30,6 +30,32 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         FakePartialStream::reset();
     }
 
+    /**
+     * Calls a function with the php:// wrapper unregistered, throwing any
+     * warning or notice.
+     *
+     * @template T
+     * @param callable() : T $call
+     * @return T
+     */
+    protected function withoutPhpWrapper(callable $call) : mixed
+    {
+        set_error_handler(
+            function (int $errno, string $errstr) : never {
+                throw new \ErrorException($errstr, 0, $errno);
+            },
+        );
+
+        stream_wrapper_unregister('php');
+
+        try {
+            return $call();
+        } finally {
+            stream_wrapper_restore('php');
+            restore_error_handler();
+        }
+    }
+
     protected function tearDown() : void
     {
         if (in_array('fake', stream_get_wrappers())) {
@@ -211,6 +237,42 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         } catch (RequestBodyStreamException $e) {
             $this->assertStringStartsWith('Read failed', $e->getMessage());
         }
+    }
+
+    public function testStreamThatCannotOpenIsNotOpen() : void
+    {
+        $streams = $this->withoutPhpWrapper(
+            fn () => [new RequestBodyStream(), new RequestBodyStream('body')],
+        );
+
+        foreach ($streams as $stream) {
+            $this->assertFalse($stream->isOpen());
+            $this->assertFalse($stream->isClosed());
+            $this->assertSame([], $stream->metadata);
+
+            try {
+                (string) $stream;
+                $this->fail('Expected a RequestBodyStreamException.');
+            } catch (RequestBodyStreamException $e) {
+                $this->assertSame(
+                    'Tell failed on request body; the resource is not open',
+                    $e->getMessage(),
+                );
+            }
+        }
+
+        // __destruct() runs here, and must not fail
+        unset($streams, $stream);
+    }
+
+    public function testCloneThatCannotOpenLeavesOriginalOpen() : void
+    {
+        $stream = new RequestBodyStream('body');
+        $clone = $this->withoutPhpWrapper(fn () => clone $stream);
+        $this->assertFalse($clone->isOpen());
+        unset($clone);
+        $this->assertTrue($stream->isOpen());
+        $this->assertSame('body', (string) $stream);
     }
 
     public function testSerialize() : void

@@ -24,6 +24,8 @@ use UriInterop\Interface\UriStruct;
  */
 abstract class RequestFactory implements RequestStructFactory
 {
+    use SilencedCall;
+
     /** @var request_body_array */
     protected array $body;
 
@@ -207,37 +209,6 @@ abstract class RequestFactory implements RequestStructFactory
         }
 
         return $headers;
-    }
-
-    /**
-     * Calls a function with PHP warnings and notices silenced, so that no
-     * error handler turns one into an exception. Returns the call's result
-     * and the first message silenced.
-     *
-     * @template T
-     * @param callable() : T $call
-     * @return array{T, ?string}
-     */
-    protected function silencedCall(callable $call) : array
-    {
-        $error = null;
-
-        set_error_handler(
-            function (
-                int $errno,
-                string $errstr,
-            ) use (&$error) : bool {
-                $error ??= $errstr;
-
-                return true;
-            },
-        );
-
-        try {
-            return [$call(), $error];
-        } finally {
-            restore_error_handler();
-        }
     }
 
     /**

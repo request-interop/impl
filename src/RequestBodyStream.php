@@ -7,6 +7,8 @@ use StreamInterop\Interface\StringableStream;
 
 class RequestBodyStream implements StringableStream
 {
+    use SilencedCall;
+
     /**
      * How much of the body to read at a time.
      */
@@ -39,12 +41,17 @@ class RequestBodyStream implements StringableStream
             );
         }
 
-        if ($content === null) {
-            $resource = fopen('php://input', 'rb');
-            assert(is_resource($resource));
-        } else {
-            $resource = fopen('php://memory', 'wb+');
-            assert(is_resource($resource));
+        $uri = $content === null ? 'php://input' : 'php://memory';
+        $mode = $content === null ? 'rb' : 'wb+';
+
+        // a replaced or unregistered php:// wrapper leaves the stream not open
+        [$resource] = $this->silencedCall(fn () => fopen($uri, $mode));
+
+        if (! is_resource($resource)) {
+            return;
+        }
+
+        if ($content !== null) {
             fwrite($resource, $content);
             rewind($resource);
         }
@@ -84,13 +91,26 @@ class RequestBodyStream implements StringableStream
 
         $position = $this->tell();
 
-        if (($this->metadata['uri'] ?? '') === 'php://input') {
-            $resource = fopen('php://input', 'rb');
-            assert(is_resource($resource));
-        } else {
+        $content = null;
+        $uri = 'php://input';
+        $mode = 'rb';
+
+        if (($this->metadata['uri'] ?? '') !== 'php://input') {
             $content = $this->subString(0);
-            $resource = fopen('php://memory', 'wb+');
-            assert(is_resource($resource));
+            $uri = 'php://memory';
+            $mode = 'wb+';
+        }
+
+        [$resource] = $this->silencedCall(fn () => fopen($uri, $mode));
+
+        // a clone that cannot open its own resource must not share this one
+        if (! is_resource($resource)) {
+            /** @phpstan-ignore unset.possiblyHookedProperty (a clone must not share the original's resource) */
+            unset($this->resource);
+            return;
+        }
+
+        if ($content !== null) {
             fwrite($resource, $content);
         }
 
@@ -142,7 +162,8 @@ class RequestBodyStream implements StringableStream
      */
     public function isClosed() : bool
     {
-        return strtolower(get_resource_type($this->resource)) === 'unknown';
+        return isset($this->resource)
+            && strtolower(get_resource_type($this->resource)) === 'unknown';
     }
 
     /**
@@ -150,7 +171,8 @@ class RequestBodyStream implements StringableStream
      */
     public function isOpen() : bool
     {
-        return strtolower(get_resource_type($this->resource)) === 'stream';
+        return isset($this->resource)
+            && strtolower(get_resource_type($this->resource)) === 'stream';
     }
 
     /**
