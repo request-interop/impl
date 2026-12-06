@@ -9,6 +9,27 @@ use RequestInterop\Impl\RequestBodyStream;
 use RequestInterop\Impl\RequestGlobals;
 use UploadInterop\Interface\UploadStruct;
 
+// as under frameworks that turn a notice into an exception
+if (getenv('THROWING') === '1') {
+    set_error_handler(
+        function (int $errno, string $errstr) : never {
+            throw new ErrorException($errstr, 0, $errno);
+        },
+    );
+}
+
+// as for code that parsed the body before the factory
+if (getenv('PARSE_FIRST') === '1') {
+    [$_POST, $_FILES] = request_parse_body();
+}
+
+// as for code that changed the method before the factory
+$relabel = getenv('RELABEL');
+
+if (is_string($relabel)) {
+    $_SERVER['REQUEST_METHOD'] = $relabel;
+}
+
 $given = getenv('GIVEN_BODY');
 $count = max((int) getenv('FACTORIES'), 1);
 $shared = getenv('SHARE_GLOBALS') === '1' ? new RequestGlobals() : null;

@@ -10,13 +10,17 @@ use PHPUnit\Framework\Attributes\DataProvider;
 class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
 {
     /**
-     * @return array<string, array{0: string, 1: string, 2: string, 3: ?string, 4: int, 5: mixed[], 6?: bool}>
+     * @return array<string, array{0: string, 1: string, 2: string, 3: ?string, 4: int, 5: mixed[], 6?: array<string, string>, 7?: array<string, string>}>
      */
     public static function provideMultipartUnderCgi() : array
     {
-        $body = "--XX\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n"
-            . "--XX\r\nContent-Disposition: form-data; name=\"f\"; filename=\"x.txt\"\r\n"
-            . "Content-Type: text/plain\r\n\r\nhi\r\n--XX--\r\n";
+        $field = "--XX\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n";
+
+        $file = "--XX\r\nContent-Disposition: form-data; name=\"f\"; filename=\"x.txt\"\r\n"
+            . "Content-Type: text/plain\r\n\r\nhi\r\n";
+
+        $end = "--XX--\r\n";
+        $body = $field . $file . $end;
 
         $type = 'multipart/form-data; boundary=XX';
         $upload = ['f' => ['x.txt', 0, 'hi']];
@@ -100,7 +104,73 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
                 null,
                 2,
                 [$parsed, $parsed],
-                true,
+                ['SHARE_GLOBALS' => '1'],
+            ],
+            'parsed before the factory' => [
+                'PUT',
+                $type,
+                $body,
+                null,
+                1,
+                [$parsed],
+                ['PARSE_FIRST' => '1'],
+            ],
+            'field parsed before the factory' => [
+                'PUT',
+                $type,
+                $field . $end,
+                null,
+                1,
+                [[['a' => '1'], [], 0]],
+                ['PARSE_FIRST' => '1'],
+            ],
+            'file parsed before the factory' => [
+                'PUT',
+                $type,
+                $file . $end,
+                null,
+                1,
+                [[[], $upload, 0]],
+                ['PARSE_FIRST' => '1'],
+            ],
+            'post relabeled as put' => [
+                'POST',
+                $type,
+                $body,
+                null,
+                1,
+                [$parsed],
+                ['RELABEL' => 'PUT'],
+            ],
+            'notice with a throwing error handler' => [
+                'PUT',
+                $type,
+                $body,
+                null,
+                1,
+                [$parsed],
+                ['THROWING' => '1'],
+                ['upload_tmp_dir' => __DIR__ . DIRECTORY_SEPARATOR . 'no-such-dir'],
+            ],
+            'post with enable_post_data_reading off' => [
+                'POST',
+                $type,
+                $body,
+                null,
+                1,
+                [$unparsed],
+                [],
+                ['enable_post_data_reading' => '0'],
+            ],
+            'over max_file_uploads' => [
+                'PUT',
+                $type,
+                $body,
+                null,
+                1,
+                [[[], [], 0]],
+                [],
+                ['max_file_uploads' => '0'],
             ],
         ];
     }
@@ -131,6 +201,8 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
 
     /**
      * @param mixed[] $expect
+     * @param array<string, string> $env
+     * @param array<string, string> $ini
      */
     #[DataProvider('provideMultipartUnderCgi')]
     public function testMultipartUnderCgi(
@@ -140,25 +212,19 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
         ?string $given,
         int $factories,
         array $expect,
-        bool $share = false,
+        array $env = [],
+        array $ini = [],
     ) : void
     {
-        $cgi = null;
-
-        foreach (['php-cgi', 'php-cgi.exe'] as $name) {
-            $path = dirname(PHP_BINARY) . DIRECTORY_SEPARATOR . $name;
-
-            if (is_executable($path)) {
-                $cgi = $path;
-                break;
-            }
-        }
+        $cgi = $this->findCgi();
 
         if ($cgi === null) {
-            $this->markTestSkipped('No php-cgi next to ' . PHP_BINARY);
+            $this->markTestSkipped(
+                'No php-cgi ' . PHP_VERSION . ' next to ' . PHP_BINARY,
+            );
         }
 
-        $env = [
+        $env += [
             'REDIRECT_STATUS' => '1',
             'SCRIPT_FILENAME' => __DIR__ . DIRECTORY_SEPARATOR . 'multipart.php',
             'REQUEST_METHOD' => $method,
@@ -172,11 +238,8 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
             $env['GIVEN_BODY'] = $given;
         }
 
-        if ($share) {
-            $env['SHARE_GLOBALS'] = '1';
-        }
-
-        foreach (['PATH', 'SYSTEMROOT'] as $key) {
+        // php-cgi on Windows needs a temp directory to write uploads to
+        foreach (['PATH', 'SYSTEMROOT', 'TMP', 'TEMP', 'TMPDIR'] as $key) {
             $value = getenv($key);
 
             if (is_string($value)) {
@@ -184,9 +247,24 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
             }
         }
 
+        $command = [$cgi, '-d', 'display_errors=stderr'];
+
+        foreach ($ini as $key => $value) {
+            $command[] = '-d';
+            $command[] = "{$key}={$value}";
+        }
+
+        // a file, unlike a pipe, cannot fill up and block php-cgi
+        $errorFile = tempnam(sys_get_temp_dir(), 'cgi');
+        $this->assertIsString($errorFile);
+
         $process = proc_open(
-            [$cgi, '-d', 'display_errors=stderr'],
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $command,
+            [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['file', $errorFile, 'w'],
+            ],
             $pipes,
             null,
             $env,
@@ -196,12 +274,53 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
         fwrite($pipes[0], $body);
         fclose($pipes[0]);
         $output = (string) stream_get_contents($pipes[1]);
-        $error = (string) stream_get_contents($pipes[2]);
         proc_close($process);
+        $error = (string) file_get_contents($errorFile);
+        unlink($errorFile);
 
         // php-cgi prints its headers before the body
         $json = preg_split('/\r?\n\r?\n/', $output, 2)[1] ?? '';
         $this->assertSame(json_encode($expect), $json, $error);
+    }
+
+    /**
+     * Returns the php-cgi next to PHP_BINARY that has the same version, if any.
+     */
+    protected function findCgi() : ?string
+    {
+        $names = [
+            'php-cgi' . PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+            'php-cgi',
+            'php-cgi.exe',
+        ];
+
+        foreach ($names as $name) {
+            $path = dirname(PHP_BINARY) . DIRECTORY_SEPARATOR . $name;
+
+            if (! is_executable($path)) {
+                continue;
+            }
+
+            // a php-cgi of another version can sit next to PHP_BINARY
+            $process = proc_open(
+                [$path, '-v'],
+                [1 => ['pipe', 'w'], 2 => ['null']],
+                $pipes,
+            );
+
+            if (! is_resource($process)) {
+                continue;
+            }
+
+            $version = (string) stream_get_contents($pipes[1]);
+            proc_close($process);
+
+            if (str_starts_with($version, 'PHP ' . PHP_VERSION . ' ')) {
+                return $path;
+            }
+        }
+
+        return null;
     }
 
     protected function setUp() : void

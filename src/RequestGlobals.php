@@ -16,6 +16,8 @@ use UploadInterop\Interface\UploadTypeAliases;
  */
 readonly class RequestGlobals
 {
+    use SilencedCall;
+
     /** @var request_cookies_array */
     public array $_COOKIE;
 
@@ -68,15 +70,18 @@ readonly class RequestGlobals
         // PHP cuts the media type at ';', ',' or ' ', in any case
         $part = strtolower(substr($type, 0, strcspn($type, ';, ')));
 
+        // PHP, or code that ran before, may have parsed the body already
         if (
             ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
             || $part !== 'multipart/form-data'
+            || $_POST !== []
+            || $_FILES !== []
         ) {
             return [$_POST, $_FILES];
         }
 
         try {
-            [$post, $files] = request_parse_body();
+            [[$post, $files]] = $this->silencedCall(request_parse_body(...));
         } catch (RequestParseBodyException) {
             return [$_POST, $_FILES];
         }
