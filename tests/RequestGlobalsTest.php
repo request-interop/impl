@@ -10,6 +10,102 @@ use PHPUnit\Framework\Attributes\DataProvider;
 class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
 {
     /**
+     * @return array<string, array{0: string, 1: string, 2: string, 3: ?string, 4: int, 5: mixed[], 6?: bool}>
+     */
+    public static function provideMultipartUnderCgi() : array
+    {
+        $body = "--XX\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n"
+            . "--XX\r\nContent-Disposition: form-data; name=\"f\"; filename=\"x.txt\"\r\n"
+            . "Content-Type: text/plain\r\n\r\nhi\r\n--XX--\r\n";
+
+        $type = 'multipart/form-data; boundary=XX';
+        $upload = ['f' => ['x.txt', 0, 'hi']];
+        $parsed = [['a' => '1'], $upload, 0];
+        $unparsed = [[], [], strlen($body)];
+
+        return [
+            'put' => ['PUT', $type, $body, null, 1, [$parsed]],
+            'patch' => ['PATCH', $type, $body, null, 1, [$parsed]],
+            'delete' => ['DELETE', $type, $body, null, 1, [$parsed]],
+            'post in lower case' => ['post', $type, $body, null, 1, [$parsed]],
+            'post' => ['POST', $type, $body, null, 1, [$parsed]],
+            'type in upper case' => [
+                'PUT',
+                'MULTIPART/FORM-DATA; boundary=XX',
+                $body,
+                null,
+                1,
+                [$parsed],
+            ],
+            'space before semicolon' => [
+                'PUT',
+                'multipart/form-data ; boundary=XX',
+                $body,
+                null,
+                1,
+                [$parsed],
+            ],
+            'comma before semicolon' => [
+                'PUT',
+                'multipart/form-data,text/plain;boundary=XX',
+                $body,
+                null,
+                1,
+                [$parsed],
+            ],
+            'no space after semicolon' => [
+                'PUT',
+                'multipart/form-data;boundary=XX',
+                $body,
+                null,
+                1,
+                [$parsed],
+            ],
+            'missing boundary' => [
+                'PUT',
+                'multipart/form-data',
+                $body,
+                null,
+                1,
+                [$unparsed],
+            ],
+            'given body stream' => [
+                'PUT',
+                $type,
+                $body,
+                'b=2',
+                1,
+                [[['a' => '1'], $upload, 3]],
+            ],
+            'form-urlencoded with a given body stream' => [
+                'PUT',
+                'application/x-www-form-urlencoded',
+                'a=1',
+                'b=2',
+                1,
+                [[['b' => '2'], [], 3]],
+            ],
+            'second factory' => [
+                'PUT',
+                $type,
+                $body,
+                null,
+                2,
+                [$parsed, [[], [], 0]],
+            ],
+            'second factory sharing the globals' => [
+                'PUT',
+                $type,
+                $body,
+                null,
+                2,
+                [$parsed, $parsed],
+                true,
+            ],
+        ];
+    }
+
+    /**
      * @return mixed[]
      */
     public static function provideSuperglobal() : array
@@ -31,6 +127,81 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
     public static function provideNullableSuperglobal() : array
     {
         return [['_FILES'], ['_POST']];
+    }
+
+    /**
+     * @param mixed[] $expect
+     */
+    #[DataProvider('provideMultipartUnderCgi')]
+    public function testMultipartUnderCgi(
+        string $method,
+        string $type,
+        string $body,
+        ?string $given,
+        int $factories,
+        array $expect,
+        bool $share = false,
+    ) : void
+    {
+        $cgi = null;
+
+        foreach (['php-cgi', 'php-cgi.exe'] as $name) {
+            $path = dirname(PHP_BINARY) . DIRECTORY_SEPARATOR . $name;
+
+            if (is_executable($path)) {
+                $cgi = $path;
+                break;
+            }
+        }
+
+        if ($cgi === null) {
+            $this->markTestSkipped('No php-cgi next to ' . PHP_BINARY);
+        }
+
+        $env = [
+            'REDIRECT_STATUS' => '1',
+            'SCRIPT_FILENAME' => __DIR__ . DIRECTORY_SEPARATOR . 'multipart.php',
+            'REQUEST_METHOD' => $method,
+            'CONTENT_TYPE' => $type,
+            'CONTENT_LENGTH' => (string) strlen($body),
+            'HTTP_HOST' => 'example.com',
+            'FACTORIES' => (string) $factories,
+        ];
+
+        if ($given !== null) {
+            $env['GIVEN_BODY'] = $given;
+        }
+
+        if ($share) {
+            $env['SHARE_GLOBALS'] = '1';
+        }
+
+        foreach (['PATH', 'SYSTEMROOT'] as $key) {
+            $value = getenv($key);
+
+            if (is_string($value)) {
+                $env[$key] = $value;
+            }
+        }
+
+        $process = proc_open(
+            [$cgi, '-d', 'display_errors=stderr'],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            null,
+            $env,
+        );
+
+        $this->assertIsResource($process);
+        fwrite($pipes[0], $body);
+        fclose($pipes[0]);
+        $output = (string) stream_get_contents($pipes[1]);
+        $error = (string) stream_get_contents($pipes[2]);
+        proc_close($process);
+
+        // php-cgi prints its headers before the body
+        $json = preg_split('/\r?\n\r?\n/', $output, 2)[1] ?? '';
+        $this->assertSame(json_encode($expect), $json, $error);
     }
 
     protected function setUp() : void

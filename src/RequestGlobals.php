@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RequestInterop\Impl;
 
 use RequestInterop\Interface\RequestTypeAliases;
+use RequestParseBodyException;
 use UploadInterop\Interface\UploadTypeAliases;
 
 /**
@@ -40,15 +41,47 @@ readonly class RequestGlobals
         $get = $this->copyStrings($_GET);
         $this->_GET = $get;
 
+        [$post, $files] = $this->getPostAndFiles();
+
         /** @var upload_files_array $files */
-        $files = $this->copy($_FILES, 18);
+        $files = $this->copy($files, 18);
         $this->_FILES = $files;
 
         /** @var request_body_array $post */
-        $post = $this->copy($_POST);
+        $post = $this->copy($post);
         $this->_POST = $post;
 
         $this->_SERVER = $this->copyServer($_SERVER);
+    }
+
+    /**
+     * Returns `$_POST` and `$_FILES`, or what request_parse_body() returns for
+     * a multipart body sent with a method other than `POST`.
+     *
+     * @return array{array<array-key, mixed>, array<array-key, mixed>}
+     */
+    protected function getPostAndFiles() : array
+    {
+        $type = $_SERVER['CONTENT_TYPE'] ?? '';
+        $type = is_string($type) ? $type : '';
+
+        // PHP cuts the media type at ';', ',' or ' ', in any case
+        $part = strtolower(substr($type, 0, strcspn($type, ';, ')));
+
+        if (
+            ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST'
+            || $part !== 'multipart/form-data'
+        ) {
+            return [$_POST, $_FILES];
+        }
+
+        try {
+            [$post, $files] = request_parse_body();
+        } catch (RequestParseBodyException) {
+            return [$_POST, $_FILES];
+        }
+
+        return [$post, $files];
     }
 
     /**

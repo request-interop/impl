@@ -55,6 +55,15 @@ empty and the method in `$_SERVER` is not exactly `POST`, since PHP fills
 `$_POST` only for that method. A `POST` keeps `$_POST`, even when PHP left it
 empty for a body over `post_max_size`.
 
+For a `multipart/form-data` body sent with a method other than exactly `POST`,
+`RequestGlobals` takes `$_POST` and `$_FILES` from `request_parse_body()`, so
+`$body` and `$uploads` hold what PHP gives a multipart `POST`. As for a
+multipart `POST`, `$bodyStream` is then empty, and a factory given its own body
+stream still takes `$body` and `$uploads` from `php://input`. A second call to
+`request_parse_body()` returns empty arrays, so a second `RequestGlobals` in the
+same request gets none; a second factory can share the first one's, as in
+`new ReadonlyRequestFactory(globals: $globals)`.
+
 An XML body is decoded with SimpleXML, and its array has the shape that
 `json_encode()` gives a SimpleXML element. CDATA text is kept, but an element
 with a namespace prefix is left out, and an element that has text can lose its
