@@ -275,6 +275,42 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         $this->assertSame('body', (string) $stream);
     }
 
+    public function testCannotReinitializeStreamThatCannotOpen() : void
+    {
+        $stream = $this->withoutPhpWrapper(fn () => new RequestBodyStream());
+
+        try {
+            $stream->__construct('CHANGED');
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Cannot re-initialize a request body stream.',
+                $e->getMessage(),
+            );
+        }
+
+        $this->assertFalse($stream->isOpen());
+    }
+
+    public function testCannotReinitializeCloneThatCannotOpen() : void
+    {
+        $stream = new RequestBodyStream('body');
+        $clone = $this->withoutPhpWrapper(fn () => clone $stream);
+
+        try {
+            $clone->__construct('CHANGED');
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Cannot re-initialize a request body stream.',
+                $e->getMessage(),
+            );
+        }
+
+        $this->assertFalse($clone->isOpen());
+        $this->assertSame('body', (string) $stream);
+    }
+
     public function testSerialize() : void
     {
         $this->expectException(RequestBodyStreamException::class);

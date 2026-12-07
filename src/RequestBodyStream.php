@@ -33,13 +33,20 @@ class RequestBodyStream implements StringableStream
      */
     protected bool $isLoaded = false;
 
+    /**
+     * Has the constructor run, whether or not the resource opened?
+     */
+    protected bool $isInitialized = false;
+
     public function __construct(?string $content = null)
     {
-        if (isset($this->resource)) {
+        if ($this->isInitialized) {
             throw new RequestBodyStreamException(
                 'Cannot re-initialize a request body stream.',
             );
         }
+
+        $this->isInitialized = true;
 
         $uri = $content === null ? 'php://input' : 'php://memory';
         $mode = $content === null ? 'rb' : 'wb+';
