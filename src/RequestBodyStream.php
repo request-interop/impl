@@ -308,9 +308,7 @@ class RequestBodyStream implements StringableStream
             fn () => stream_get_contents($this->resource, $length),
         );
 
-        // stream_get_contents() also warns when it cannot stat a userland
-        // wrapper, so an empty result with a warning fails only if a 1-byte
-        // fread() does not find the end
+        // stream_get_contents() warns on a userland wrapper it cannot stat
         if ($string === '' && $error !== null) {
             [
                 $probe,
