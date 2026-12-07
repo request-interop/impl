@@ -21,6 +21,11 @@ class FakeRequestBodyStream extends RequestBodyStream
         $this->seek($offset);
     }
 
+    public function callLoad() : void
+    {
+        $this->load();
+    }
+
     public function callRead(?int $length) : string
     {
         return $this->read($length);

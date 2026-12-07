@@ -31,6 +31,29 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
     }
 
     /**
+     * Calls $call under an error handler that throws, as many frameworks
+     * install.
+     *
+     * @template T
+     * @param callable() : T $call
+     * @return T
+     */
+    protected function withThrowingErrors(callable $call) : mixed
+    {
+        set_error_handler(
+            function (int $errno, string $errstr) : never {
+                throw new \ErrorException($errstr, 0, $errno);
+            },
+        );
+
+        try {
+            return $call();
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /**
      * Calls a function with the php:// wrapper unregistered, throwing any
      * warning or notice.
      *
@@ -40,20 +63,43 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
      */
     protected function withoutPhpWrapper(callable $call) : mixed
     {
-        set_error_handler(
-            function (int $errno, string $errstr) : never {
-                throw new \ErrorException($errstr, 0, $errno);
-            },
-        );
-
         stream_wrapper_unregister('php');
 
         try {
-            return $call();
+            return $this->withThrowingErrors($call);
         } finally {
             stream_wrapper_restore('php');
-            restore_error_handler();
         }
+    }
+
+    /**
+     * Calls a function with FakeStream in place of the php:// wrapper, as a
+     * test setup may register, throwing any warning or notice.
+     *
+     * @template T
+     * @param callable() : T $call
+     * @return T
+     */
+    protected function withFakePhpWrapper(callable $call) : mixed
+    {
+        stream_wrapper_unregister('php');
+        stream_wrapper_register('php', FakeStream::class);
+
+        try {
+            return $this->withThrowingErrors($call);
+        } finally {
+            stream_wrapper_restore('php');
+        }
+    }
+
+    protected function newFakeStream(string $content) : FakeRequestBodyStream
+    {
+        FakeStream::$content = $content;
+        $stream = new FakeRequestBodyStream('');
+        $resource = fopen('fake://test', 'r+');
+        assert(is_resource($resource));
+        $stream->setResource($resource);
+        return $stream;
     }
 
     protected function tearDown() : void
@@ -114,6 +160,87 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         $stream->__toString();
     }
 
+    public function testSeekFailureKeepsItsWarning() : void
+    {
+        $stream = $this->newFakeStream('hello');
+        FakeStream::failOn('seek');
+
+        try {
+            $this->withThrowingErrors(fn () => (string) $stream);
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Seek failed on request body; seek failed',
+                $e->getMessage(),
+            );
+        }
+    }
+
+    public function testLoadFailureKeepsItsWarning() : void
+    {
+        $stream = $this->newFakeStream('hello');
+        FakeStream::failOn('read');
+
+        try {
+            $this->withThrowingErrors(fn () => $stream->callLoad());
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Read failed on request body; read failed',
+                $e->getMessage(),
+            );
+        }
+    }
+
+    public function testReadFailureKeepsItsWarning() : void
+    {
+        $stream = $this->newFakeStream('hello');
+        FakeStream::failOn('read');
+
+        try {
+            $this->withThrowingErrors(fn () => $stream->callRead(null));
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Read failed on request body; read failed',
+                $e->getMessage(),
+            );
+        }
+    }
+
+    public function testReadFailureGivesTheReadWarning() : void
+    {
+        $stream = $this->newFakeStream('hello');
+        FakeStream::failOn('stat', 'read');
+
+        try {
+            $this->withThrowingErrors(fn () => $stream->callRead(null));
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Read failed on request body; read failed',
+                $e->getMessage(),
+            );
+        }
+    }
+
+    public function testReadDespiteStatWarning() : void
+    {
+        $stream = $this->newFakeStream('hello');
+        FakeStream::failOn('stat');
+
+        $actual = $this->withThrowingErrors(
+            fn ()
+                => [
+                    (string) $stream,
+                    $stream->subString(5),
+                    $stream->subString(1, 2),
+                ],
+        );
+
+        $this->assertSame(['hello', '', 'el'], $actual);
+    }
+
     public function testFailedSubStringRestoresPointer() : void
     {
         $stream = new FakeRequestBodyStream('hello world');
@@ -123,7 +250,7 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
             $stream->subString(-100);
             $this->fail('Expected a RequestBodyStreamException.');
         } catch (RequestBodyStreamException $e) {
-            $this->assertSame('Seek failed on request body', $e->getMessage());
+            $this->assertSame('Seek failed on request body.', $e->getMessage());
         }
 
         $this->assertSame(3, $stream->callTell());
@@ -263,6 +390,41 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
 
         // __destruct() runs here, and must not fail
         unset($streams, $stream);
+    }
+
+    public function testStreamThatCannotWriteIsNotOpen() : void
+    {
+        FakeStream::failOn('write');
+
+        $stream = $this->withFakePhpWrapper(
+            fn () => new RequestBodyStream('body'),
+        );
+
+        $this->assertFalse($stream->isOpen());
+        $this->assertFalse($stream->isClosed());
+    }
+
+    public function testStreamThatCannotRewindIsNotOpen() : void
+    {
+        FakeStream::failOn('seek');
+
+        $stream = $this->withFakePhpWrapper(
+            fn () => new RequestBodyStream('body'),
+        );
+
+        $this->assertFalse($stream->isOpen());
+        $this->assertFalse($stream->isClosed());
+    }
+
+    public function testCloneThatCannotWriteLeavesOriginalOpen() : void
+    {
+        $stream = new RequestBodyStream('body');
+        FakeStream::failOn('write');
+        $clone = $this->withFakePhpWrapper(fn () => clone $stream);
+        $this->assertFalse($clone->isOpen());
+        unset($clone);
+        $this->assertTrue($stream->isOpen());
+        $this->assertSame('body', (string) $stream);
     }
 
     public function testCloneThatCannotOpenLeavesOriginalOpen() : void

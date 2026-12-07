@@ -59,8 +59,14 @@ class RequestBodyStream implements StringableStream
         }
 
         if ($content !== null) {
-            fwrite($resource, $content);
-            rewind($resource);
+            $written = $this->silencedCall(fn () => fwrite($resource, $content))[0];
+            $rewound = $this->silencedCall(fn () => rewind($resource))[0];
+
+            // a stand-in that cannot write or rewind leaves the stream not open
+            if ($written !== strlen($content) || $rewound !== true) {
+                fclose($resource);
+                return;
+            }
         }
 
         $this->resource = $resource;
@@ -110,15 +116,20 @@ class RequestBodyStream implements StringableStream
 
         [$resource] = $this->silencedCall(fn () => fopen($uri, $mode));
 
+        if (is_resource($resource) && $content !== null) {
+            $written = $this->silencedCall(fn () => fwrite($resource, $content))[0];
+
+            if ($written !== strlen($content)) {
+                fclose($resource);
+                $resource = null;
+            }
+        }
+
         // a clone that cannot open its own resource must not share this one
         if (! is_resource($resource)) {
             /** @phpstan-ignore unset.possiblyHookedProperty (a clone must not share the original's resource) */
             unset($this->resource);
             return;
-        }
-
-        if ($content !== null) {
-            fwrite($resource, $content);
         }
 
         $this->resource = $resource;
@@ -224,10 +235,17 @@ class RequestBodyStream implements StringableStream
         }
 
         do {
-            $chunk = fread($this->resource, self::INPUT_CHUNK);
+            [
+                $chunk,
+                $error,
+            ] = $this->silencedCall(
+                fn () => fread($this->resource, self::INPUT_CHUNK),
+            );
 
             if ($chunk === false) {
-                throw new RequestBodyStreamException("Read failed on request body");
+                throw new RequestBodyStreamException(
+                    'Read failed on request body' . $this->reason($error),
+                );
             }
         } while ($chunk !== '' && ! feof($this->resource));
 
@@ -258,20 +276,47 @@ class RequestBodyStream implements StringableStream
     protected function seek(int $offset, int $whence = SEEK_SET) : void
     {
         $this->assertIsOpen('Seek');
-        $result = fseek($this->resource, $offset, $whence);
+
+        [
+            $result,
+            $error,
+        ] = $this->silencedCall(fn () => fseek($this->resource, $offset, $whence));
 
         if ($result === -1) {
-            throw new RequestBodyStreamException("Seek failed on request body");
+            throw new RequestBodyStreamException(
+                'Seek failed on request body' . $this->reason($error),
+            );
         }
     }
 
     protected function read(?int $length) : string
     {
         $this->assertIsOpen('Read');
-        $string = stream_get_contents($this->resource, $length);
+
+        [
+            $string,
+            $error,
+        ] = $this->silencedCall(
+            fn () => stream_get_contents($this->resource, $length),
+        );
+
+        // stream_get_contents() also warns when it cannot stat a userland
+        // wrapper, so an empty result with a warning fails only if a 1-byte
+        // fread() does not find the end
+        if ($string === '' && $error !== null) {
+            [
+                $probe,
+                $probeError,
+            ] = $this->silencedCall(fn () => fread($this->resource, 1));
+
+            $string = $probe === '' && $probeError === null ? '' : false;
+            $error = $probeError ?? $error;
+        }
 
         if ($string === false) {
-            throw new RequestBodyStreamException("Read failed on request body");
+            throw new RequestBodyStreamException(
+                'Read failed on request body' . $this->reason($error),
+            );
         }
 
         return $string;

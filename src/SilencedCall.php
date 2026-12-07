@@ -38,4 +38,13 @@ trait SilencedCall
             restore_error_handler();
         }
     }
+
+    /**
+     * Returns the end of an exception message: the silenced message, if
+     * any, or a period.
+     */
+    protected function reason(?string $error) : string
+    {
+        return $error === null ? '.' : "; {$error}";
+    }
 }

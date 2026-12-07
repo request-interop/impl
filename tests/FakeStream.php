@@ -5,16 +5,23 @@ namespace RequestInterop\Impl;
 
 class FakeStream
 {
-    private static string $failOp = '';
+    /** @var string[] */
+    private static array $failOps = [];
 
-    public static function failOn(string $op) : void
+    public static string $content = '';
+
+    /**
+     * Makes each operation fail with a warning, as a failing stream does.
+     */
+    public static function failOn(string ...$ops) : void
     {
-        self::$failOp = $op;
+        self::$failOps = $ops;
     }
 
     public static function reset() : void
     {
-        self::$failOp = '';
+        self::$failOps = [];
+        self::$content = '';
     }
 
     /** @var resource|null */
@@ -35,11 +42,21 @@ class FakeStream
 
     public function stream_read(int $count) : false|string
     {
-        return '';
+        if ($this->fails('read')) {
+            return false;
+        }
+
+        $chunk = substr(self::$content, $this->position, $count);
+        $this->position += strlen($chunk);
+        return $chunk;
     }
 
     public function stream_write(string $data) : int
     {
+        if ($this->fails('write')) {
+            return 0;
+        }
+
         return strlen($data);
     }
 
@@ -50,26 +67,44 @@ class FakeStream
 
     public function stream_seek(int $offset, int $whence = SEEK_SET) : bool
     {
-        if (self::$failOp === 'seek') {
+        if ($this->fails('seek')) {
             return false;
         }
 
-        $this->position = $offset;
+        $this->position = match ($whence) {
+            SEEK_CUR => $this->position + $offset,
+            SEEK_END => strlen(self::$content) + $offset,
+            default => $offset,
+        };
+
         return true;
     }
 
     public function stream_eof() : bool
     {
-        return true;
+        // a failed read ends the stream, as a broken one does
+        return in_array('read', self::$failOps, true)
+            || $this->position >= strlen(self::$content);
     }
 
     /** @return array<mixed>|false */
     public function stream_stat() : false|array
     {
+        $this->fails('stat');
         return false;
     }
 
     public function stream_close() : void
     {
+    }
+
+    private function fails(string $op) : bool
+    {
+        if (! in_array($op, self::$failOps, true)) {
+            return false;
+        }
+
+        trigger_error("{$op} failed", E_USER_WARNING);
+        return true;
     }
 }
