@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace RequestInterop\Impl;
 
 use StreamInterop\Interface\StringableStream;
+use Throwable;
 
 class RequestBodyStream implements StringableStream
 {
@@ -108,10 +109,17 @@ class RequestBodyStream implements StringableStream
         $uri = 'php://input';
         $mode = 'rb';
 
-        if (($this->metadata['uri'] ?? '') !== 'php://input') {
-            $content = $this->subString(0);
-            $uri = 'php://memory';
-            $mode = 'wb+';
+        // a clone that throws here is destroyed, closing a shared resource
+        try {
+            if (($this->metadata['uri'] ?? '') !== 'php://input') {
+                $content = $this->subString(0);
+                $uri = 'php://memory';
+                $mode = 'wb+';
+            }
+        } catch (Throwable $e) {
+            /** @phpstan-ignore unset.possiblyHookedProperty (a clone must not share the original's resource) */
+            unset($this->resource);
+            throw $e;
         }
 
         [$resource] = $this->silencedCall(fn () => fopen($uri, $mode));

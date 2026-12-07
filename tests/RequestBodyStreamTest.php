@@ -15,6 +15,14 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         return [[-1], [-2]];
     }
 
+    /**
+     * @return array<array{string}>
+     */
+    public static function provideCloneReadFailure() : array
+    {
+        return [['read'], ['seek']];
+    }
+
     protected function setUp() : void
     {
         if (! in_array('fake', stream_get_wrappers())) {
@@ -433,6 +441,32 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         $clone = $this->withoutPhpWrapper(fn () => clone $stream);
         $this->assertFalse($clone->isOpen());
         unset($clone);
+        $this->assertTrue($stream->isOpen());
+        $this->assertSame('body', (string) $stream);
+    }
+
+    #[DataProvider('provideCloneReadFailure')]
+    public function testCloneThatCannotReadLeavesOriginalOpen(string $op) : void
+    {
+        FakeStream::$content = 'body';
+
+        $stream = $this->withFakePhpWrapper(
+            fn () => new RequestBodyStream('body'),
+        );
+
+        FakeStream::failOn($op);
+
+        try {
+            $this->withThrowingErrors(fn () => clone $stream);
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertStringStartsWith(
+                ucfirst($op) . ' failed',
+                $e->getMessage(),
+            );
+        }
+
+        FakeStream::failOn();
         $this->assertTrue($stream->isOpen());
         $this->assertSame('body', (string) $stream);
     }
