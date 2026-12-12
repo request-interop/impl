@@ -336,7 +336,8 @@ abstract class RequestFactory implements RequestStructFactory
     }
 
     /**
-     * Is it a reg-name without a comma, or a bracketed IPv6 address?
+     * Is it a name of letters, digits, '-', '.', and '_', or a bracketed IPv6
+     * address?
      */
     protected function isHost(string $host) : bool
     {
@@ -346,9 +347,7 @@ abstract class RequestFactory implements RequestStructFactory
             return str_ends_with($host, ']') && $this->isIpv6($ip);
         }
 
-        $regex = '/^(?:[A-Za-z0-9._~!$&\'()*+;=-]|%[0-9A-Fa-f]{2})+$/D';
-
-        return preg_match($regex, $host) === 1;
+        return preg_match('/^[A-Za-z0-9._-]+$/D', $host) === 1;
     }
 
     /**

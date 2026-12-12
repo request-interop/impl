@@ -125,12 +125,22 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
             ['HTTP_HOST' => "a\"b", 'host' => '127.0.0.1', 'port' => null],
             [
                 'HTTP_HOST' => 'ex%41mple.com:8080',
-                'host' => 'ex%41mple.com',
-                'port' => 8080,
+                'host' => '127.0.0.1',
+                'port' => null,
             ],
             [
-                'HTTP_HOST' => 'a_b-c.d~e!$&\'()*+;=.example',
-                'host' => 'a_b-c.d~e!$&\'()*+;=.example',
+                'HTTP_HOST' => 'a~b!$&\'()*+;=.example',
+                'host' => '127.0.0.1',
+                'port' => null,
+            ],
+            [
+                'HTTP_HOST' => "x'onfocus=alert(1)",
+                'host' => '127.0.0.1',
+                'port' => null,
+            ],
+            [
+                'HTTP_HOST' => 'A_b-c.d.example.',
+                'host' => 'A_b-c.d.example.',
                 'port' => null,
             ],
             [
@@ -478,7 +488,15 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
      */
     public static function provideInvalidServerName() : array
     {
-        return [['<script>'], ['a%zz'], ["a\x01b"], ['a\\b'], ['[::1']];
+        return [
+            ['<script>'],
+            ['a%zz'],
+            ["a\x01b"],
+            ['a\\b'],
+            ['[::1'],
+            ['a=b'],
+            ['ex%41mple.com'],
+        ];
     }
 
     /**
