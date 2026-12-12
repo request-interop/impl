@@ -471,6 +471,26 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         $this->assertSame('body', (string) $stream);
     }
 
+    public function testCannotCallCloneDirectly() : void
+    {
+        $stream = new RequestBodyStream('body');
+
+        try {
+            $this->withoutPhpWrapper(fn () => $stream->__clone());
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame(
+                'Cannot call __clone() directly on a request body stream.',
+                $e->getMessage(),
+            );
+        }
+
+        $this->assertSame('body', (string) $stream);
+        $clone = clone $stream;
+        $this->expectException(RequestBodyStreamException::class);
+        $clone->__clone();
+    }
+
     public function testCannotReinitializeStreamThatCannotOpen() : void
     {
         $stream = $this->withoutPhpWrapper(fn () => new RequestBodyStream());

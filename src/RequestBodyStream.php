@@ -39,6 +39,11 @@ class RequestBodyStream implements StringableStream
      */
     protected bool $isInitialized = false;
 
+    /**
+     * The ID of the object that the constructor or __clone() last ran for.
+     */
+    protected ?int $objectId = null;
+
     public function __construct(?string $content = null)
     {
         if ($this->isInitialized) {
@@ -48,6 +53,7 @@ class RequestBodyStream implements StringableStream
         }
 
         $this->isInitialized = true;
+        $this->objectId = spl_object_id($this);
 
         $uri = $content === null ? 'php://input' : 'php://memory';
         $mode = $content === null ? 'rb' : 'wb+';
@@ -99,6 +105,15 @@ class RequestBodyStream implements StringableStream
      */
     public function __clone()
     {
+        // unlike clone, a direct __clone() call runs on the original
+        if ($this->objectId === spl_object_id($this)) {
+            throw new RequestBodyStreamException(
+                'Cannot call __clone() directly on a request body stream.',
+            );
+        }
+
+        $this->objectId = spl_object_id($this);
+
         if (! $this->isOpen()) {
             return;
         }
