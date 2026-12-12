@@ -80,6 +80,11 @@ readonly class RequestGlobals
             return [$_POST, $_FILES];
         }
 
+        // disable_functions can remove request_parse_body()
+        if (! function_exists('request_parse_body')) {
+            return [$_POST, $_FILES];
+        }
+
         try {
             [[$post, $files]] = $this->silencedCall(request_parse_body(...));
         } catch (RequestParseBodyException) {
