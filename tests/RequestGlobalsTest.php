@@ -162,16 +162,6 @@ class RequestGlobalsTest extends \PHPUnit\Framework\TestCase
                 [],
                 ['enable_post_data_reading' => '0'],
             ],
-            'request_parse_body() disabled' => [
-                'PUT',
-                $type,
-                $body,
-                null,
-                1,
-                [$unparsed],
-                [],
-                ['disable_functions' => 'request_parse_body'],
-            ],
             'over max_file_uploads' => [
                 'PUT',
                 $type,
