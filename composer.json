@@ -1,17 +1,21 @@
 {
     "name": "request-interop/impl",
-    "description": "Reference implementations of the RequestInterop interfaces.",
     "type": "library",
+    "description": "Reference implementations of the RequestInterop interfaces.",
+    "keywords": ["request", "server-request", "http", "superglobals"],
     "license": "MIT",
+    "homepage": "https://github.com/request-interop/impl",
     "authors": [
         {
             "name": "Paul M. Jones",
-            "email": "pmjones@pmjones.io"
+            "email": "pmjones@pmjones.io",
+            "homepage": "https://pmjones.io",
+            "role": "Lead"
         }
     ],
     "autoload": {
         "psr-4": {
-            "RequestInterop\\Impl\\": "./src"
+            "RequestInterop\\Impl\\": "src/"
         }
     },
     "require": {
@@ -22,7 +26,7 @@
     },
     "autoload-dev": {
         "psr-4": {
-            "RequestInterop\\Impl\\": "./tests"
+            "RequestInterop\\Impl\\": "tests/"
         }
     },
     "require-dev": {
@@ -33,10 +37,11 @@
         "pmjones/php-styler": "0.x@dev"
     },
     "scripts": {
-        "analyze": "./vendor/bin/phpstan analyze -c phpstan.neon",
-        "check": "composer test && composer analyze && composer cs-check",
-        "cs-check": "./vendor/bin/php-styler check --workers=auto",
-        "cs-fix": "./vendor/bin/php-styler apply --workers=auto",
+        "analyze": "./vendor/bin/phpstan",
+        "check": "composer test && composer analyze && composer cs-clear && composer cs-check",
+        "cs-check": "./vendor/bin/php-styler check",
+        "cs-clear": "./vendor/bin/php-styler clear-cache",
+        "cs-fix": "./vendor/bin/php-styler apply",
         "test": "./vendor/bin/phpunit",
         "test-coverage": "./vendor/bin/phpunit --coverage-html=./tmp/coverage"
     }
