@@ -131,21 +131,23 @@ class RequestBodyStream implements StringableStream
                 $uri = 'php://memory';
                 $mode = 'wb+';
             }
+
+            [$resource] = $this->silencedCall(fn () => fopen($uri, $mode));
+
+            if (is_resource($resource) && $content !== null) {
+                $written = $this->silencedCall(
+                    fn () => fwrite($resource, $content),
+                )[0];
+
+                if ($written !== strlen($content)) {
+                    fclose($resource);
+                    $resource = null;
+                }
+            }
         } catch (Throwable $e) {
             /** @phpstan-ignore unset.possiblyHookedProperty (a clone must not share the original's resource) */
             unset($this->resource);
             throw $e;
-        }
-
-        [$resource] = $this->silencedCall(fn () => fopen($uri, $mode));
-
-        if (is_resource($resource) && $content !== null) {
-            $written = $this->silencedCall(fn () => fwrite($resource, $content))[0];
-
-            if ($written !== strlen($content)) {
-                fclose($resource);
-                $resource = null;
-            }
         }
 
         // a clone that cannot open its own resource must not share this one

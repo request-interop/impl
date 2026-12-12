@@ -8,6 +8,9 @@ class FakeStream
     /** @var string[] */
     private static array $failOps = [];
 
+    /** @var string[] */
+    private static array $throwOps = [];
+
     public static string $content = '';
 
     /**
@@ -18,9 +21,18 @@ class FakeStream
         self::$failOps = $ops;
     }
 
+    /**
+     * Makes each operation throw, as a stand-in that throws does.
+     */
+    public static function throwOn(string ...$ops) : void
+    {
+        self::$throwOps = $ops;
+    }
+
     public static function reset() : void
     {
         self::$failOps = [];
+        self::$throwOps = [];
         self::$content = '';
     }
 
@@ -37,7 +49,7 @@ class FakeStream
         ?string &$openedPath,
     ) : bool
     {
-        return true;
+        return ! $this->fails('open');
     }
 
     public function stream_read(int $count) : false|string
@@ -100,6 +112,10 @@ class FakeStream
 
     private function fails(string $op) : bool
     {
+        if (in_array($op, self::$throwOps, true)) {
+            throw new \RuntimeException("{$op} threw");
+        }
+
         if (! in_array($op, self::$failOps, true)) {
             return false;
         }

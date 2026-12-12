@@ -23,6 +23,14 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         return [['read'], ['seek']];
     }
 
+    /**
+     * @return array<array{string}>
+     */
+    public static function provideCloneThrow() : array
+    {
+        return [['open'], ['write']];
+    }
+
     protected function setUp() : void
     {
         if (! in_array('fake', stream_get_wrappers())) {
@@ -467,6 +475,26 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         }
 
         FakeStream::failOn();
+        $this->assertTrue($stream->isOpen());
+        $this->assertSame('body', (string) $stream);
+    }
+
+    #[DataProvider('provideCloneThrow')]
+    public function testCloneThatThrowsLeavesOriginalOpen(string $op) : void
+    {
+        $stream = new RequestBodyStream('body');
+        FakeStream::throwOn($op);
+
+        try {
+            $this->withFakePhpWrapper(fn () => clone $stream);
+            $this->fail('Expected a RuntimeException.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame("{$op} threw", $e->getMessage());
+        }
+
+        // the exception's trace keeps the half-built clone alive
+        unset($e);
+        FakeStream::reset();
         $this->assertTrue($stream->isOpen());
         $this->assertSame('body', (string) $stream);
     }
