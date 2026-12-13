@@ -499,6 +499,26 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
         $this->assertSame('body', (string) $stream);
     }
 
+    public function testCloneThatCannotTellLeavesOriginalOpen() : void
+    {
+        $stream = $this->newFakeStream('body');
+        FakeStream::failOn('tell');
+        $stream->callSeek(1);
+
+        try {
+            $this->withThrowingErrors(fn () => clone $stream);
+            $this->fail('Expected a RequestBodyStreamException.');
+        } catch (RequestBodyStreamException $e) {
+            $this->assertSame('Tell failed on request body', $e->getMessage());
+        }
+
+        unset($e);
+        FakeStream::failOn();
+        $this->assertTrue($stream->isOpen());
+        $stream->callSeek(0);
+        $this->assertSame('body', (string) $stream);
+    }
+
     public function testCannotCallCloneDirectly() : void
     {
         $stream = new RequestBodyStream('body');

@@ -74,7 +74,8 @@ class FakeStream
 
     public function stream_tell() : false|int
     {
-        return $this->position;
+        // PHP then takes -1 as the position, so ftell() returns false
+        return $this->fails('tell') ? -1 : $this->position;
     }
 
     public function stream_seek(int $offset, int $whence = SEEK_SET) : bool

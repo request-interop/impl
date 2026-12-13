@@ -118,14 +118,14 @@ class RequestBodyStream implements StringableStream
             return;
         }
 
-        $position = $this->tell();
-
         $content = null;
         $uri = 'php://input';
         $mode = 'rb';
 
         // a clone that throws here is destroyed, closing a shared resource
         try {
+            $position = $this->tell();
+
             if (($this->metadata['uri'] ?? '') !== 'php://input') {
                 $content = $this->subString(0);
                 $uri = 'php://memory';
