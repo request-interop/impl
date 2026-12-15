@@ -20,7 +20,7 @@
     },
     "require": {
         "php": ">=8.4",
-        "request-interop/interface": "^1.1",
+        "request-interop/interface": "^1.2",
         "uri-interop/impl": "^1.1",
         "upload-interop/impl": "^1.1"
     },
