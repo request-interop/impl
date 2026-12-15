@@ -412,9 +412,7 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
     {
         FakeStream::failOn('write');
 
-        $stream = $this->withFakePhpWrapper(
-            fn () => new RequestBodyStream('body'),
-        );
+        $stream = $this->withFakePhpWrapper(fn () => new RequestBodyStream('body'));
 
         $this->assertFalse($stream->isOpen());
         $this->assertFalse($stream->isClosed());
@@ -424,9 +422,7 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
     {
         FakeStream::failOn('seek');
 
-        $stream = $this->withFakePhpWrapper(
-            fn () => new RequestBodyStream('body'),
-        );
+        $stream = $this->withFakePhpWrapper(fn () => new RequestBodyStream('body'));
 
         $this->assertFalse($stream->isOpen());
         $this->assertFalse($stream->isClosed());
@@ -458,9 +454,7 @@ class RequestBodyStreamTest extends \PHPUnit\Framework\TestCase
     {
         FakeStream::$content = 'body';
 
-        $stream = $this->withFakePhpWrapper(
-            fn () => new RequestBodyStream('body'),
-        );
+        $stream = $this->withFakePhpWrapper(fn () => new RequestBodyStream('body'));
 
         FakeStream::failOn($op);
 

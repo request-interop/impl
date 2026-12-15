@@ -16,9 +16,7 @@ class ReadmeTest extends \PHPUnit\Framework\TestCase
 
         foreach ($matches[1] as $example) {
             // throws a ParseError on a syntax error
-            $this->assertNotEmpty(
-                token_get_all("<?php\n" . $example, TOKEN_PARSE),
-            );
+            $this->assertNotEmpty(token_get_all("<?php\n" . $example, TOKEN_PARSE));
         }
     }
 }

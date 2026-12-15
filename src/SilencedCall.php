@@ -22,10 +22,7 @@ trait SilencedCall
         $error = null;
 
         set_error_handler(
-            function (
-                int $errno,
-                string $errstr,
-            ) use (&$error) : bool {
+            function (int $errno, string $errstr) use (&$error) : bool {
                 $error ??= $errstr;
 
                 return true;

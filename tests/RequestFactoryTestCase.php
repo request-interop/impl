@@ -31,11 +31,7 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
     public static function provideUriHostAndPort() : array
     {
         return [
-            [
-                'HTTP_HOST' => 'example.com',
-                'host' => 'example.com',
-                'port' => null,
-            ],
+            ['HTTP_HOST' => 'example.com', 'host' => 'example.com', 'port' => null],
             [
                 'HTTP_HOST' => 'example.com:8080',
                 'host' => 'example.com',
@@ -894,9 +890,7 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $old = libxml_use_internal_errors($before);
 
         try {
-            $this->newRequest(
-                bodyStream: new RequestBodyStream('<a><b>1</b></a>'),
-            );
+            $this->newRequest(bodyStream: new RequestBodyStream('<a><b>1</b></a>'));
 
             $after = libxml_use_internal_errors($old);
         } finally {
@@ -967,9 +961,7 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
         $old = libxml_use_internal_errors(false);
 
         try {
-            $request = $this->newRequest(
-                bodyStream: new RequestBodyStream('<bad'),
-            );
+            $request = $this->newRequest(bodyStream: new RequestBodyStream('<bad'));
 
             $last = libxml_get_last_error();
             libxml_use_internal_errors(true);
@@ -1221,9 +1213,7 @@ abstract class RequestFactoryTestCase extends \PHPUnit\Framework\TestCase
     }
 
     #[DataProvider('provideInvalidServerName')]
-    public function testServerNameWithInvalidCharacterIsNotUsed(
-        string $name,
-    ) : void
+    public function testServerNameWithInvalidCharacterIsNotUsed(string $name) : void
     {
         unset($_SERVER['SERVER_ADDR']);
         $_SERVER['SERVER_NAME'] = $name;

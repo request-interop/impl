@@ -226,9 +226,7 @@ abstract class RequestFactory implements RequestStructFactory
      */
     protected function getMethod() : string
     {
-        $method = strtoupper(
-            trim($this->globals->_SERVER['REQUEST_METHOD'] ?? ''),
-        );
+        $method = strtoupper(trim($this->globals->_SERVER['REQUEST_METHOD'] ?? ''));
 
         if ($method === '') {
             $method = 'GET';
